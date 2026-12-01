@@ -60,9 +60,9 @@ export function DailyReportDialog({ onSaved, reportIds }: { onSaved: () => void;
           </div>
           <div><Label htmlFor="report-coin">Machine Starts – Coin ($)</Label><Input id="report-coin" type="number" min="0" step="0.01" required value={coin} onChange={(e) => { setCoin(e.target.value); setConfirmed(false); }} /></div>
           <div><Label htmlFor="report-card">Machine Starts – Credit Card ($)</Label><Input id="report-card" type="number" min="0" step="0.01" required value={card} onChange={(e) => { setCard(e.target.value); setConfirmed(false); }} /></div>
-          <p className="text-sm text-gray-500">Only the card amount is posted as revenue. Add-value transactions are excluded.</p>
-          {start.slice(0, 7) !== end.slice(0, 7) && <p className="text-sm text-amber-700">This range crosses a month boundary. All card revenue will be posted on the end date. Use separate reports for each month for accurate monthly totals.</p>}
-          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> I checked that this period's card revenue was not already recorded, including in an earlier collection.</label>
+          <p className="text-sm text-gray-500">Machine starts are shown for reference. Posted bank deposits supply FasCard revenue.</p>
+          {start.slice(0, 7) !== end.slice(0, 7) && <p className="text-sm text-amber-700">This range crosses a month boundary. The machine-start report appears on the end date. Use separate reports for each month for accurate monthly totals.</p>}
+          <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> I checked the report dates and amounts.</label>
           {error && <p className="text-sm text-red-600">{error}</p>}
           <Button className="w-full" disabled={saving || !confirmed}>{saving ? "Saving…" : "Record Report"}</Button>
         </form>

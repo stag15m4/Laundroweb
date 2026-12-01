@@ -8,22 +8,32 @@ import { Label } from "@/components/ui/label";
 import { formatCurrency } from "@/lib/utils";
 import { format } from "date-fns";
 
-type Deposit = { id: string; observedDate: string; postedDate: string | null; amount: number; reference: string | null; notes: string | null };
-type Ledger = { deposits: Deposit[]; postedTotal: number; pendingTotal: number };
-export function CardDepositsCard({ isOwner, coinTotal }: { isOwner: boolean; coinTotal: number }) {
-  const [ledger, setLedger] = useState<Ledger | null>(null);
+export type Deposit = { id: string; observedDate: string; postedDate: string | null; amount: number; reference: string | null; notes: string | null };
+export type Ledger = { deposits: Deposit[]; postedTotal: number; pendingTotal: number };
+export function CardDepositsCard({ isOwner, coinTotal, ledger, onLoad, selected, clearSelection }: {
+  isOwner: boolean; coinTotal: number; ledger: Ledger | null; onLoad: (data: Ledger) => void;
+  selected: Deposit | null; clearSelection: () => void;
+}) {
   const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [amount, setAmount] = useState("");
   const [reference, setReference] = useState("");
   const [pending, setPending] = useState(false);
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  const pendingId = selected?.id ?? null;
+  useEffect(() => {
+    if (!selected) return;
+    setPending(false);
+    setAmount(selected.amount.toFixed(2));
+    setReference(selected.reference ?? "");
+    setDate(format(new Date(), "yyyy-MM-dd"));
+    document.getElementById("card-date")?.focus();
+  }, [selected]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function reload() {
     try {
       const res = await fetch("/api/revenue/card-deposits");
       if (!res.ok) throw new Error("Could not load card deposit ledger.");
-      setLedger(await res.json());
+      onLoad(await res.json());
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load card deposits."); }
   }
   useEffect(() => { void reload(); }, []);
@@ -32,7 +42,7 @@ export function CardDepositsCard({ isOwner, coinTotal }: { isOwner: boolean; coi
     try {
       const res = await fetch("/api/revenue/card-deposits", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deposits: [{ date, amount, reference, pending, pendingId }] }) });
       if (!res.ok) throw new Error((await res.json()).error ?? "Could not save.");
-      setAmount(""); setReference(""); setPending(false); setPendingId(null); await reload();
+      setAmount(""); setReference(""); setPending(false); clearSelection(); await reload();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save."); }
     finally { setBusy(false); }
   }
@@ -50,12 +60,9 @@ export function CardDepositsCard({ isOwner, coinTotal }: { isOwner: boolean; coi
         <div><Label htmlFor="card-ref">Bank reference (optional)</Label><Input id="card-ref" value={reference} onChange={e => setReference(e.target.value)} /></div>
         {!pendingId && <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={pending} onChange={e => setPending(e.target.checked)} /> Pending</label>}
         <Button disabled={busy}>{pendingId ? "Mark posted" : "Add deposit"}</Button>
-        {pendingId && <Button type="button" variant="outline" onClick={() => { setPendingId(null); setAmount(""); setReference(""); }}>Cancel</Button>}
+        {pendingId && <Button type="button" variant="outline" onClick={() => { clearSelection(); setAmount(""); setReference(""); }}>Cancel</Button>}
       </form>}
       {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
-      <div className="overflow-x-auto"><table className="w-full text-sm text-left"><thead><tr className="border-b"><th>Date</th><th>Amount</th><th>Status</th><th>Reference</th><th /></tr></thead><tbody>
-        {ledger?.deposits.map(d => <tr key={d.id} className="border-b"><td className="py-2">{(d.postedDate ?? d.observedDate).slice(0, 10)}</td><td>{formatCurrency(d.amount)}</td><td>{d.postedDate ? "Posted" : "Pending"}</td><td>{d.reference ?? "—"}</td><td>{isOwner && !d.postedDate && <Button variant="outline" size="sm" onClick={() => { setPendingId(d.id); setPending(false); setAmount(d.amount.toFixed(2)); setReference(d.reference ?? ""); setDate(format(new Date(), "yyyy-MM-dd")); }}>Reconcile</Button>}</td></tr>)}
-      </tbody></table>{ledger?.deposits.length === 0 && <p className="text-gray-500 py-3">No card deposits recorded yet.</p>}</div>
     </CardContent>
   </Card>;
 }

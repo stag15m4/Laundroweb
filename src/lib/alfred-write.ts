@@ -61,7 +61,8 @@ export type ConsumeResult =
  */
 export async function consumeProposal(
   resource: string,
-  confirmationToken: unknown
+  confirmationToken: unknown,
+  db: Pick<Prisma.TransactionClient, "alfredProposal"> = prisma
 ): Promise<ConsumeResult> {
   if (typeof confirmationToken !== "string" || confirmationToken.length === 0) {
     return {
@@ -74,7 +75,7 @@ export async function consumeProposal(
     };
   }
 
-  const proposal = await prisma.alfredProposal.findUnique({
+  const proposal = await db.alfredProposal.findUnique({
     where: { tokenHash: hashToken(confirmationToken) },
   });
 
@@ -122,8 +123,8 @@ export async function consumeProposal(
     };
   }
 
-  const claimed = await prisma.alfredProposal.updateMany({
-    where: { id: proposal.id, consumedAt: null },
+  const claimed = await db.alfredProposal.updateMany({
+    where: { id: proposal.id, consumedAt: null, expiresAt: { gt: new Date() } },
     data: { consumedAt: new Date() },
   });
 

@@ -6,6 +6,7 @@ import { Header } from "@/components/layout/Header";
 import { CollectQuartersDialog } from "@/components/revenue/CollectQuartersDialog";
 import { DailyReportDialog } from "@/components/revenue/DailyReportDialog";
 import { CashOnHandCard } from "@/components/revenue/CashOnHandCard";
+import { CardDepositsCard } from "@/components/revenue/CardDepositsCard";
 import { PageTabs } from "@/components/layout/PageTabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -519,6 +520,7 @@ export default function RevenuePage() {
         </div>
 
         <CashOnHandCard isOwner={isOwner} refreshToken={cashRefreshToken} />
+        <CardDepositsCard isOwner={isOwner} coinTotal={entries.filter(e => e.source === "COIN").reduce((s, e) => s + Number(e.amount), 0)} />
 
         <Card>
           <CardHeader>

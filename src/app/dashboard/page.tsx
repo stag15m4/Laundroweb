@@ -8,19 +8,18 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { DollarSign, WashingMachine, AlertTriangle, Zap, TrendingUp, Wrench, ShoppingBag } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { startOfMonth, endOfMonth } from "date-fns";
+import { businessMonthRange, businessZone } from "@/lib/business-calendar";
 
-async function getDashboardData() {
-  const now = new Date();
-  const monthStart = startOfMonth(now);
-  const monthEnd = endOfMonth(now);
+async function getDashboardData(now: Date) {
+  const range = businessMonthRange(now);
 
-  const [monthRevenue, machineCount, outOfOrderCount, pendingMaintenance, recentRevenue, recentMaintenance, allProducts, latestUtility] =
+  const [monthRevenue, postedCards, machineCount, outOfOrderCount, pendingMaintenance, recentRevenue, recentMaintenance, allProducts, latestUtility] =
     await Promise.all([
       prisma.revenueEntry.aggregate({
-        where: { date: { gte: monthStart, lte: monthEnd } },
+        where: { date: range, NOT: [{ id: { startsWith: "fascard-daily-" } }, { id: { startsWith: "fascard-period-" } }] },
         _sum: { amount: true },
       }),
+      prisma.cardDeposit.aggregate({ where: { postedDate: range }, _sum: { amount: true } }),
       prisma.machine.count({ where: { status: { not: "RETIRED" } } }),
       prisma.machine.count({ where: { status: "OUT_OF_ORDER" } }),
       prisma.maintenanceLog.count({ where: { status: { in: ["SCHEDULED", "OVERDUE"] } } }),
@@ -41,7 +40,7 @@ async function getDashboardData() {
   const lowStockProducts = allProducts.filter((p) => p.currentStock <= p.minimumStock);
 
   return {
-    monthRevenue: Number(monthRevenue._sum.amount ?? 0),
+    monthRevenue: Number(monthRevenue._sum.amount ?? 0) + Number(postedCards._sum.amount ?? 0),
     machineCount,
     outOfOrderCount,
     pendingMaintenance,
@@ -92,15 +91,16 @@ function StatCard({
 
 export default async function DashboardPage() {
   const session = await getServerSession(authOptions);
-  const data = await getDashboardData();
+  const now = new Date();
+  const data = await getDashboardData(now);
   const isOwner = (session?.user as { role?: string })?.role === "OWNER";
 
   return (
     <div>
       <Header
         title={`Welcome back, ${session?.user?.name}`}
-        description={new Date().toLocaleDateString("en-US", {
-          weekday: "long",
+        description={now.toLocaleDateString("en-US", {
+          timeZone: businessZone, weekday: "long",
           month: "long",
           day: "numeric",
           year: "numeric",

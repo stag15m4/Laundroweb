@@ -1,3 +1,4 @@
+import { businessDay } from "./business-calendar";
 import { Prisma } from "@prisma/client";
 import { isBusinessDate } from "@/lib/fascardReportPeriods";
 
@@ -24,6 +25,7 @@ export function parseDeposits(body: unknown): DepositInput[] {
       if (typeof v !== "string" || !v.trim() || v.length > max) throw new DepositError(`Invalid ${field}.`);
       return v.trim();
     };
+    if (d.pending && d.date > businessDay()) throw new DepositError("Pending observation dates cannot be later than today in North Carolina (" + businessDay() + ").");
     const pendingId = optional(d.pendingId, "pending ID", 128);
     if (pendingId && d.pending) throw new DepositError("Only a posted deposit can reconcile a pending deposit.");
     return { date: d.date, amount: Number(amount).toFixed(2), pending: d.pending === true, reference: optional(d.reference, "bank reference", 200), notes: optional(d.notes, "notes", 1000), pendingId };

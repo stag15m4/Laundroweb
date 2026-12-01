@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { businessDay, businessZone } from "@/lib/business-calendar";
 import { reportPeriodFromId } from "@/lib/fascardReportPeriods";
 import { buildRevenueCsv, buildRevenuePdf, type RevenueExportData } from "@/lib/revenue-export";
 import { Plus, Trash2, Pencil, DollarSign, ChevronDown, ChevronRight, Download } from "lucide-react";
@@ -123,7 +124,7 @@ export default function RevenuePage() {
   const [noteDetail, setNoteDetail] = useState<RevenueEntry | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const emptyForm = {
-    date: format(new Date(), "yyyy-MM-dd"),
+    date: businessDay(),
     amount: "",
     source: "COIN",
     machineId: "",
@@ -147,8 +148,8 @@ export default function RevenuePage() {
 
   // ── Export (CSV / PDF) ───────────────────────────────────────────────────
   const [exportOpen, setExportOpen] = useState(false);
-  const [exportFrom, setExportFrom] = useState(format(startOfMonth(new Date()), "yyyy-MM-dd"));
-  const [exportTo, setExportTo] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [exportFrom, setExportFrom] = useState(businessDay().slice(0, 7) + "-01");
+  const [exportTo, setExportTo] = useState(businessDay());
   const [exportBusy, setExportBusy] = useState<"csv" | "pdf" | null>(null);
   const [exportError, setExportError] = useState("");
 
@@ -223,6 +224,22 @@ export default function RevenuePage() {
   const total = (ledger?.postedTotal ?? 0) + receipts.reduce((s, e) => s + Number(e.amount), 0);
   const displayRows = buildDisplayRows(entries, changerLogs, deposits);
 
+  const days = new Map<string, { rows: DisplayRow[]; cents: number }>();
+  for (const row of displayRows) {
+    const day = businessDay(row.date);
+    const bucket = days.get(day) ?? { rows: [], cents: 0 };
+    bucket.rows.push(row);
+    if (row.kind === "deposit") {
+      if (row.deposit.postedDate) bucket.cents += Math.round(row.deposit.amount * 100);
+    } else {
+      const items = row.kind === "group" ? row.entries : [row.entry];
+      for (const item of items) {
+        if (!reportPeriodFromId(item.id)) bucket.cents += Math.round(Number(item.amount) * 100);
+      }
+    }
+    days.set(day, bucket);
+  }
+
   function toggleGroup(collectionId: string) {
     setExpandedGroups((prev) => {
       const next = new Set(prev);
@@ -233,12 +250,12 @@ export default function RevenuePage() {
   }
 
   const chartData = (() => {
-    const now = new Date();
+    const now = new Date(businessDay() + "T12:00:00");
     const days = eachDayOfInterval({ start: startOfMonth(now), end: endOfMonth(now) });
     return days.map((day) => {
       const key = format(day, "yyyy-MM-dd");
       const dayTotal = receipts
-        .filter((e) => format(new Date(e.date), "yyyy-MM-dd") === key)
+        .filter((e) => businessDay(e.date) === key)
         .reduce((s, e) => s + Number(e.amount), 0);
       return { day: format(day, "d"), amount: dayTotal + posted.filter(d => d.postedDate?.slice(0, 10) === key).reduce((sum, d) => sum + d.amount, 0) };
     });
@@ -320,7 +337,7 @@ export default function RevenuePage() {
     const note = e.notes ? noteSummary(e.notes) : null;
     return (
       <tr key={e.id} className={`border-b border-gray-50 hover:bg-gray-50 ${indented ? "bg-gray-50/60" : ""}`}>
-        <td className={`px-6 py-3 ${indented ? "pl-12 text-gray-400" : ""}`}>{formatDate(e.date)}</td>
+        <td className={`px-6 py-3 ${indented ? "pl-12 text-gray-400" : ""}`}>{e.machine?.name ?? e.machineType ?? "Entry"}</td>
         <td className={`px-6 py-3 font-semibold ${indented ? "text-gray-500" : "text-green-600"}`}>
           {formatCurrency(e.amount)}
         </td>
@@ -573,13 +590,25 @@ export default function RevenuePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {displayRows.map((row) => {
+                  {Array.from(days, ([day, bucket]) => {
+                    const key = "day-" + day;
+                    const open = expandedGroups.has(key);
+                    const label = new Date(day + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: businessZone, dateStyle: "medium" });
+                    return <Fragment key={key}>
+                      <tr className="border-b">
+                        <td className="px-4 py-3"><button type="button" className="inline-flex items-center gap-2" aria-expanded={open} onClick={() => toggleGroup(key)}>
+                          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}{label}
+                        </button></td>
+                        <td className="px-6 py-3 font-semibold text-green-600">{formatCurrency(bucket.cents / 100)}</td>
+                        <td colSpan={5} className="px-6 py-3 text-gray-500">{bucket.rows.length} {bucket.rows.length === 1 ? "entry" : "entries"}</td>
+                      </tr>
+                      {open && bucket.rows.map((row) => {
                     if (row.kind === "deposit") {
                       const d = row.deposit;
                       return <tr key={`deposit-${d.id}`} className="border-b">
-                        <td className="px-6 py-3 whitespace-nowrap">{formatDate(row.date)}</td>
+                        <td className="px-6 py-3 whitespace-nowrap">Deposit</td>
                         <td className="px-6 py-3 font-semibold">{formatCurrency(d.amount)}</td>
-                        <td className="px-6 py-3 whitespace-nowrap">FasCard · {d.postedDate ? "Posted" : "Pending"}</td>
+                        <td className="px-6 py-3 whitespace-nowrap"><Badge variant="secondary" className="bg-blue-100 text-blue-800 hover:bg-blue-100">FasCard</Badge><span className="ml-2 text-xs text-gray-500">{d.postedDate ? "Posted" : "Pending"}</span></td>
                         <td className="px-6 py-3">—</td><td className="px-6 py-3">—</td>
                         <td className="px-6 py-3">{[d.reference, d.notes].filter(Boolean).join(" · ")}</td>
                         <td>{isOwner && !d.postedDate && <Button variant="outline" size="sm" onClick={() => setSelected({ ...d })}>Mark posted</Button>}</td>
@@ -603,7 +632,7 @@ export default function RevenuePage() {
                               ) : (
                                 <ChevronRight className="h-3.5 w-3.5 text-gray-400" />
                               )}
-                              {formatDate(row.date)}
+                              Collection
                             </span>
                           </td>
                           <td className="px-6 py-3 font-semibold text-green-600">{formatCurrency(row.total)}</td>
@@ -621,7 +650,7 @@ export default function RevenuePage() {
                         {expanded && row.entries.map((e) => renderEntryRow(e, true))}
                         {expanded && row.changerAmount != null && (
                           <tr key={`${row.collectionId}-changer`} className="border-b border-gray-50 bg-gray-50/60">
-                            <td className="px-6 py-2 pl-12 text-gray-400 text-xs">{formatDate(row.date)}</td>
+                            <td className="px-6 py-2 pl-12 text-gray-400 text-xs">Changer</td>
                             <td className="px-6 py-2 text-gray-500 text-xs">{formatCurrency(row.changerAmount)}</td>
                             <td className="px-6 py-2" colSpan={2}>
                               <span className="text-gray-400 text-xs">
@@ -635,6 +664,8 @@ export default function RevenuePage() {
                         )}
                       </Fragment>
                     );
+                      })}
+                    </Fragment>;
                   })}
                 </tbody>
               </table>

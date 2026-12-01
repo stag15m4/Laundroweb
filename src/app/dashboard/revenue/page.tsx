@@ -58,6 +58,13 @@ type DisplayRow =
       changerAmount: number | null;
     };
 
+function SourceBadge({ label }: { label: string }) {
+  const vending = label === "VENDING" || label === "Vending";
+  return <Badge variant={vending ? "warning" : "secondary"} className={label === "FasCard" ? "bg-blue-100 text-blue-800" : undefined}>
+    {vending ? "Vending" : label}
+  </Badge>;
+}
+
 function sourceLabelFor(entries: RevenueEntry[]): string {
   return entries[0]?.source === "VENDING" ? "Vending" : "Washers & Dryers";
 }
@@ -341,7 +348,7 @@ export default function RevenuePage() {
         <td className={`px-6 py-3 font-semibold ${indented ? "text-gray-500" : "text-green-600"}`}>
           {formatCurrency(e.amount)}
         </td>
-        <td className="px-6 py-3"><Badge variant="secondary">{reportPeriodFromId(e.id) ? "Machine starts · reference" : e.source}</Badge></td>
+        <td className="px-6 py-3"><SourceBadge label={reportPeriodFromId(e.id) ? "Machine starts · reference" : e.source} /></td>
         <td className="px-6 py-3 text-gray-500">
           {e.machine?.name ?? (e.machineType ? MACHINE_TYPE_LABELS[e.machineType] ?? e.machineType : "—")}
         </td>
@@ -608,7 +615,7 @@ export default function RevenuePage() {
                       return <tr key={`deposit-${d.id}`} className="border-b">
                         <td className="px-6 py-3 whitespace-nowrap">Deposit</td>
                         <td className="px-6 py-3 font-semibold">{formatCurrency(d.amount)}</td>
-                        <td className="px-6 py-3 whitespace-nowrap"><Badge variant="secondary" className="bg-blue-100 text-blue-800 hover:bg-blue-100">FasCard</Badge><span className="ml-2 text-xs text-gray-500">{d.postedDate ? "Posted" : "Pending"}</span></td>
+                        <td className="px-6 py-3 whitespace-nowrap"><SourceBadge label="FasCard" /><span className="ml-2 text-xs text-gray-500">{d.postedDate ? "Posted" : "Pending"}</span></td>
                         <td className="px-6 py-3">—</td><td className="px-6 py-3">—</td>
                         <td className="px-6 py-3">{[d.reference, d.notes].filter(Boolean).join(" · ")}</td>
                         <td>{isOwner && !d.postedDate && <Button variant="outline" size="sm" onClick={() => setSelected({ ...d })}>Mark posted</Button>}</td>
@@ -637,7 +644,7 @@ export default function RevenuePage() {
                           </td>
                           <td className="px-6 py-3 font-semibold text-green-600">{formatCurrency(row.total)}</td>
                           <td className="px-6 py-3">
-                            <Badge variant="secondary">Collection</Badge>
+                            <SourceBadge label={row.sourceLabel === "Vending" ? "Vending" : "Collection"} />
                           </td>
                           <td className="px-6 py-3 text-gray-500">{row.sourceLabel}</td>
                           <td className="px-6 py-3 text-gray-500">{row.collectedBy ?? "—"}</td>
@@ -692,7 +699,7 @@ export default function RevenuePage() {
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-gray-500">Source</span>
-                <Badge variant="secondary">{noteDetail.source}</Badge>
+                <SourceBadge label={noteDetail.source} />
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-500">Machine</span>

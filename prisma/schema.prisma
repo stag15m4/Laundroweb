@@ -279,6 +279,21 @@ model CashDeposit {
   createdAt   DateTime @default(now())
 }
 
+/// Bank settlements, not machine-start revenue or physical cash collections.
+model CardDeposit {
+  id          String   @id @default(cuid())
+  observedDate DateTime
+  postedDate   DateTime?
+  amount       Decimal  @db.Decimal(10, 2)
+  reference    String?
+  dedupeKey    String   @unique
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([postedDate])
+}
+
 model UtilityBill {
   id                 String      @id @default(cuid())
   type               UtilityType

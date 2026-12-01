@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatCurrency } from "@/lib/utils";
-import { format } from "date-fns";
+import { businessDay } from "@/lib/business-calendar";
 
 export type Deposit = { id: string; observedDate: string; postedDate: string | null; amount: number; reference: string | null; notes: string | null };
 export type Ledger = { deposits: Deposit[]; postedTotal: number; pendingTotal: number };
@@ -14,7 +14,7 @@ export function CardDepositsCard({ isOwner, coinTotal, ledger, onLoad, selected,
   isOwner: boolean; coinTotal: number; ledger: Ledger | null; onLoad: (data: Ledger) => void;
   selected: Deposit | null; clearSelection: () => void;
 }) {
-  const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [date, setDate] = useState(businessDay());
   const [amount, setAmount] = useState("");
   const [reference, setReference] = useState("");
   const [pending, setPending] = useState(false);
@@ -24,7 +24,7 @@ export function CardDepositsCard({ isOwner, coinTotal, ledger, onLoad, selected,
     setPending(false);
     setAmount(selected.amount.toFixed(2));
     setReference(selected.reference ?? "");
-    setDate(format(new Date(), "yyyy-MM-dd"));
+    setDate(businessDay());
     document.getElementById("card-date")?.focus();
   }, [selected]);
   const [error, setError] = useState("");

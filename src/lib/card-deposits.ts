@@ -72,7 +72,7 @@ export async function writeDeposits(db: Db, deposits: DepositInput[]) {
 export async function listDeposits(db: Db, from: string | null, to: string | null) {
   if ((from && !isBusinessDate(from)) || (to && !isBusinessDate(to)) || (from && to && from > to)) throw new DepositError("Choose a valid date range (YYYY-MM-DD).");
   const range = { ...(from ? { gte: depositDate(from) } : {}), ...(to ? { lte: depositDate(to) } : {}) };
-  const records = await db.cardDeposit.findMany({ where: { OR: [{ postedDate: range }, { postedDate: null, observedDate: range }] }, orderBy: { observedDate: "desc" } });
+  const records = await db.cardDeposit.findMany({ where: from || to ? { OR: [{ postedDate: range }, { postedDate: null, observedDate: range }] } : undefined, orderBy: { observedDate: "desc" } });
   const deposits = records.map(r => ({ ...r, amount: Number(r.amount) }));
   const sum = (pending: boolean) => deposits.filter(d => (d.postedDate === null) === pending).reduce((s, d) => s + Math.round(d.amount * 100), 0) / 100;
   return { deposits, postedTotal: sum(false), pendingTotal: sum(true) };

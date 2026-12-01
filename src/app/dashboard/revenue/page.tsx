@@ -6,7 +6,7 @@ import { Header } from "@/components/layout/Header";
 import { CollectQuartersDialog } from "@/components/revenue/CollectQuartersDialog";
 import { DailyReportDialog } from "@/components/revenue/DailyReportDialog";
 import { CashOnHandCard } from "@/components/revenue/CashOnHandCard";
-import { CardDepositsCard } from "@/components/revenue/CardDepositsCard";
+import { CardDepositsCard, type Deposit, type Ledger } from "@/components/revenue/CardDepositsCard";
 import { PageTabs } from "@/components/layout/PageTabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { reportPeriodFromId } from "@/lib/fascardReportPeriods";
 import { buildRevenueCsv, buildRevenuePdf, type RevenueExportData } from "@/lib/revenue-export";
 import { Plus, Trash2, Pencil, DollarSign, ChevronDown, ChevronRight, Download } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
@@ -43,6 +44,7 @@ type Machine = { id: string; name: string; type: string };
 // together here is what turns "9 scattered rows" into "one pull, one
 // total", with the breakdown still one click away.
 type DisplayRow =
+  | { kind: "deposit"; date: string; deposit: Deposit }
   | { kind: "single"; date: string; entry: RevenueEntry }
   | {
       kind: "group";
@@ -59,7 +61,7 @@ function sourceLabelFor(entries: RevenueEntry[]): string {
   return entries[0]?.source === "VENDING" ? "Vending" : "Washers & Dryers";
 }
 
-function buildDisplayRows(entries: RevenueEntry[], changerLogs: ChangerLog[]): DisplayRow[] {
+function buildDisplayRows(entries: RevenueEntry[], changerLogs: ChangerLog[], deposits: Deposit[]): DisplayRow[] {
   const byCollection = new Map<string, RevenueEntry[]>();
   const singles: RevenueEntry[] = [];
 
@@ -90,6 +92,7 @@ function buildDisplayRows(entries: RevenueEntry[], changerLogs: ChangerLog[]): D
     });
   }
 
+  for (const deposit of deposits) rows.push({ kind: "deposit", date: deposit.postedDate ?? deposit.observedDate, deposit });
   return rows.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 }
 
@@ -211,8 +214,14 @@ export default function RevenuePage() {
     fetch("/api/equipment").then((r) => r.json()).then(setMachines);
   }, []);
 
-  const total = entries.reduce((s, e) => s + Number(e.amount), 0);
-  const displayRows = buildDisplayRows(entries, changerLogs);
+  const [ledger, setLedger] = useState<Ledger | null>(null);
+  const [selected, setSelected] = useState<Deposit | null>(null);
+  const deposits = ledger?.deposits ?? [];
+  const posted = deposits.filter(d => d.postedDate);
+  const receipts = entries.filter(e => !reportPeriodFromId(e.id));
+  const count = receipts.length + posted.length;
+  const total = (ledger?.postedTotal ?? 0) + receipts.reduce((s, e) => s + Number(e.amount), 0);
+  const displayRows = buildDisplayRows(entries, changerLogs, deposits);
 
   function toggleGroup(collectionId: string) {
     setExpandedGroups((prev) => {
@@ -228,10 +237,10 @@ export default function RevenuePage() {
     const days = eachDayOfInterval({ start: startOfMonth(now), end: endOfMonth(now) });
     return days.map((day) => {
       const key = format(day, "yyyy-MM-dd");
-      const dayTotal = entries
+      const dayTotal = receipts
         .filter((e) => format(new Date(e.date), "yyyy-MM-dd") === key)
         .reduce((s, e) => s + Number(e.amount), 0);
-      return { day: format(day, "d"), amount: dayTotal };
+      return { day: format(day, "d"), amount: dayTotal + posted.filter(d => d.postedDate?.slice(0, 10) === key).reduce((sum, d) => sum + d.amount, 0) };
     });
   })();
 
@@ -315,7 +324,7 @@ export default function RevenuePage() {
         <td className={`px-6 py-3 font-semibold ${indented ? "text-gray-500" : "text-green-600"}`}>
           {formatCurrency(e.amount)}
         </td>
-        <td className="px-6 py-3"><Badge variant="secondary">{e.source}</Badge></td>
+        <td className="px-6 py-3"><Badge variant="secondary">{reportPeriodFromId(e.id) ? "Machine starts · reference" : e.source}</Badge></td>
         <td className="px-6 py-3 text-gray-500">
           {e.machine?.name ?? (e.machineType ? MACHINE_TYPE_LABELS[e.machineType] ?? e.machineType : "—")}
         </td>
@@ -507,20 +516,20 @@ export default function RevenuePage() {
           </Card>
           <Card>
             <CardContent className="p-5">
-              <p className="text-sm text-gray-500">Entries</p>
-              <p className="text-2xl font-bold mt-1">{entries.length}</p>
+              <p className="text-sm text-gray-500">Revenue entries</p>
+              <p className="text-2xl font-bold mt-1">{count}</p>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-5">
               <p className="text-sm text-gray-500">Average per entry</p>
-              <p className="text-2xl font-bold mt-1">{entries.length ? formatCurrency(total / entries.length) : "—"}</p>
+              <p className="text-2xl font-bold mt-1">{count ? formatCurrency(total / count) : "—"}</p>
             </CardContent>
           </Card>
         </div>
 
         <CashOnHandCard isOwner={isOwner} refreshToken={cashRefreshToken} />
-        <CardDepositsCard isOwner={isOwner} coinTotal={entries.filter(e => e.source === "COIN").reduce((s, e) => s + Number(e.amount), 0)} />
+        <CardDepositsCard ledger={ledger} onLoad={setLedger} selected={selected} clearSelection={() => setSelected(null)} isOwner={isOwner} coinTotal={entries.filter(e => e.source === "COIN").reduce((s, e) => s + Number(e.amount), 0)} />
 
         <Card>
           <CardHeader>
@@ -547,7 +556,7 @@ export default function RevenuePage() {
             <CardTitle className="text-base">All Entries</CardTitle>
           </CardHeader>
           <CardContent className="p-0">
-            {entries.length === 0 ? (
+            {displayRows.length === 0 ? (
               <p className="text-sm text-gray-400 py-8 text-center">No revenue entries yet.</p>
             ) : (
               <div className="overflow-x-auto">
@@ -565,6 +574,17 @@ export default function RevenuePage() {
                 </thead>
                 <tbody>
                   {displayRows.map((row) => {
+                    if (row.kind === "deposit") {
+                      const d = row.deposit;
+                      return <tr key={`deposit-${d.id}`} className="border-b">
+                        <td className="px-6 py-3 whitespace-nowrap">{formatDate(row.date)}</td>
+                        <td className="px-6 py-3 font-semibold">{formatCurrency(d.amount)}</td>
+                        <td className="px-6 py-3 whitespace-nowrap">FasCard · {d.postedDate ? "Posted" : "Pending"}</td>
+                        <td className="px-6 py-3">—</td><td className="px-6 py-3">—</td>
+                        <td className="px-6 py-3">{[d.reference, d.notes].filter(Boolean).join(" · ")}</td>
+                        <td>{isOwner && !d.postedDate && <Button variant="outline" size="sm" onClick={() => setSelected({ ...d })}>Mark posted</Button>}</td>
+                      </tr>;
+                    }
                     if (row.kind === "single") {
                       return renderEntryRow(row.entry);
                     }

@@ -55,6 +55,8 @@ test("transactional deposit workflow", { skip: !process.env.CARD_DEPOSIT_TEST_DA
     assert.equal((await post({ confirmationToken: reconciliation.confirmationToken })).status, 200);
     const ledger = await (await GET(new NextRequest(`${url}?from=2026-01-13&to=2026-01-13`, { headers }))).json();
     assert.ok(ledger.deposits.some((d: { id: string; postedDate: string }) => d.id === confirmed.recordIds[0] && d.postedDate.startsWith("2026-01-13")));
+    const all = await (await GET(new NextRequest(url, { headers }))).json();
+    assert.ok(all.deposits.some((d: { id: string }) => d.id === confirmed.recordIds[0]));
     assert.equal(await prisma.cardDeposit.count({ where: { reference: ref } }), 1);
     assert.equal(await prisma.revenueEntry.count(), before);
     const exp = await (await post({ deposits: [{ date: "2026-01-14", amount: 12.34, reference: ref + "-expired" }] })).json();

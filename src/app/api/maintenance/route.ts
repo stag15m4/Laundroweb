@@ -1,3 +1,4 @@
+import { syncMaintenanceExpense } from "@/lib/maintenance-expense";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -74,6 +75,7 @@ export async function POST(req: NextRequest) {
   // its part usage / schedule update, or vice versa.
   const log = await prisma.$transaction(async (tx) => {
     const created = await tx.maintenanceLog.create({ data: logData, include });
+    await syncMaintenanceExpense(tx, created);
 
     if (parts.length > 0) {
       await Promise.all(

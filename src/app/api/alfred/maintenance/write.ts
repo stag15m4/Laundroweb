@@ -1,3 +1,4 @@
+import { syncMaintenanceExpense } from "@/lib/maintenance-expense";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -151,8 +152,8 @@ export async function validateMaintenance(body: Record<string, unknown>): Promis
       }
 
       const quantityUsed =
-        typeof row.quantity === "number" ? row.quantity : Number.parseInt(String(row.quantity ?? ""), 10);
-      if (!Number.isFinite(quantityUsed) || quantityUsed <= 0) {
+        typeof row.quantity === "number" ? row.quantity : Number(row.quantity);
+      if (!Number.isSafeInteger(quantityUsed) || quantityUsed <= 0) {
         return {
           ok: false,
           response: alfredError(
@@ -226,7 +227,7 @@ export async function validateMaintenance(body: Record<string, unknown>): Promis
     `Log ${type} on ${machineName ?? "the shop (no specific machine)"} ` +
     `dated ${date.toISOString().slice(0, 10)}` +
     `${cost === null ? "" : `, cost ${money(cost)}`}` +
-    `${partsText}. Status ${status}. "${description}"`;
+    `${partsText}. Status ${status}. "${description}"${status === "COMPLETED" && cost ? " Also records one linked Repairs expense." : ""}`;
 
   return {
     ok: true,
@@ -264,14 +265,11 @@ export async function writeMaintenance(payload: MaintenancePayload) {
     partsUsed: { include: { part: { select: { id: true, name: true, unit: true } } } },
   };
 
-  if (payload.parts.length === 0) {
-    return prisma.maintenanceLog.create({ data, include });
-  }
-
   // One transaction: the log, its part usages and the stock decrements land
   // together or not at all, matching what the dashboard does.
   return prisma.$transaction(async (tx) => {
     const created = await tx.maintenanceLog.create({ data });
+    await syncMaintenanceExpense(tx, created);
     for (const part of payload.parts) {
       await tx.maintenancePartUsage.create({
         data: { maintenanceLogId: created.id, partId: part.partId, quantityUsed: part.quantityUsed },

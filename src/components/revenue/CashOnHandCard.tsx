@@ -94,7 +94,7 @@ export function CashOnHandCard({ isOwner, refreshToken }: { isOwner: boolean; re
         <div>
           <p className="text-sm text-gray-500 flex items-center gap-1.5">
             <Wallet className="h-3.5 w-3.5" />
-            Cash on Hand <span className="text-gray-400">(vending + coin changer)</span>
+            Cash on Hand <span className="text-gray-400">(vending + coin changer + service cash)</span>
           </p>
           <p className="text-2xl font-bold mt-1">{formatCurrency(summary.cashOnHand)}</p>
         </div>

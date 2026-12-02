@@ -16,7 +16,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { businessDay, businessZone } from "@/lib/business-calendar";
+import { moneySum } from "@/lib/money";
+import { businessDay, businessZone, businessDayStart, nextBusinessDay } from "@/lib/business-calendar";
 import { reportPeriodFromId } from "@/lib/fascardReportPeriods";
 import { buildRevenueCsv, buildRevenuePdf, type RevenueExportData } from "@/lib/revenue-export";
 import { Plus, Trash2, Pencil, DollarSign, ChevronDown, ChevronRight, Download } from "lucide-react";
@@ -87,12 +88,12 @@ function buildDisplayRows(entries: RevenueEntry[], changerLogs: ChangerLog[], de
 
   for (const [collectionId, group] of byCollection) {
     const changer = changerLogs.find((c) => c.collectionId === collectionId) ?? null;
-    const entryTotal = group.reduce((s, e) => s + Number(e.amount), 0);
+    const entryTotal = moneySum(group.filter(e => !reportPeriodFromId(e.id)).map(e => e.amount));
     rows.push({
       kind: "group",
       date: group[0].date,
       collectionId,
-      total: entryTotal + Number(changer?.amount ?? 0),
+      total: entryTotal,
       sourceLabel: sourceLabelFor(group),
       collectedBy: group[0].collectedBy,
       entries: group,
@@ -124,6 +125,7 @@ export default function RevenuePage() {
   const { data: session } = useSession();
   const isOwner = (session?.user as { role?: string })?.role === "OWNER";
 
+  const [receiptError, setReceiptError] = useState("");
   const [entries, setEntries] = useState<RevenueEntry[]>([]);
   const [changerLogs, setChangerLogs] = useState<ChangerLog[]>([]);
   const [machines, setMachines] = useState<Machine[]>([]);
@@ -173,11 +175,11 @@ export default function RevenuePage() {
   // the exported range matching the calendar days actually picked.
   function localDayStartIso(dateStr: string): string {
     const [y, m, d] = dateStr.split("-").map(Number);
-    return new Date(y, m - 1, d).toISOString();
+    return businessDayStart(dateStr).toISOString();
   }
   function localDayEndExclusiveIso(dateStr: string): string {
     const [y, m, d] = dateStr.split("-").map(Number);
-    return new Date(y, m - 1, d + 1).toISOString();
+    return businessDayStart(nextBusinessDay(dateStr)).toISOString();
   }
 
   async function runExport(kind: "csv" | "pdf") {
@@ -213,7 +215,7 @@ export default function RevenuePage() {
   }
 
   function refreshEntries() {
-    fetch("/api/revenue").then((r) => r.json()).then(setEntries);
+    Promise.all([fetch("/api/revenue").then(r => r.json()), fetch("/api/revenue/service-receipts").then(r => { if (!r.ok) throw new Error("Could not load service receipts"); return r.json(); })]).then(([rows, services]) => setEntries([...rows, ...services])).catch(() => setReceiptError("Could not load all revenue. Please refresh."));
     fetch("/api/cash/changer-log").then((r) => r.json()).then((d) => Array.isArray(d) && setChangerLogs(d));
   }
 
@@ -228,7 +230,7 @@ export default function RevenuePage() {
   const posted = deposits.filter(d => d.postedDate);
   const receipts = entries.filter(e => !reportPeriodFromId(e.id));
   const count = receipts.length + posted.length;
-  const total = (ledger?.postedTotal ?? 0) + receipts.reduce((s, e) => s + Number(e.amount), 0);
+  const total = moneySum([ledger?.postedTotal ?? 0, ...receipts.map(e => e.amount)]);
   const displayRows = buildDisplayRows(entries, changerLogs, deposits);
 
   const days = new Map<string, { rows: DisplayRow[]; cents: number }>();
@@ -368,14 +370,14 @@ export default function RevenuePage() {
           )}
         </td>
         <td className="px-6 py-3">
-          <div className="flex items-center">
+          {e.id.startsWith("service-") ? <a href="/dashboard/wdf" className="text-blue-700">View invoice</a> : <div className="flex items-center">
             <Button variant="ghost" size="icon" onClick={() => openEdit(e)}>
               <Pencil className="h-4 w-4 text-gray-400" />
             </Button>
             <Button variant="ghost" size="icon" onClick={() => handleDelete(e.id)}>
               <Trash2 className="h-4 w-4 text-red-400" />
             </Button>
-          </div>
+          </div>}
         </td>
       </tr>
     );
@@ -531,6 +533,7 @@ export default function RevenuePage() {
       ]} />
 
       <div className="p-6 space-y-6">
+        {receiptError && <p role="alert" className="text-red-600">{receiptError}</p>}
         <div className="grid grid-cols-3 gap-4">
           <Card>
             <CardContent className="p-5">

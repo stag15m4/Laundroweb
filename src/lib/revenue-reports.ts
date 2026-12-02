@@ -1,4 +1,5 @@
-import { inRange, type DateRange } from "./report-periods";
+import { moneySum } from "./money";
+import { inRange, invoiceInRange, type DateRange } from "./report-periods";
 import { reportPeriodFromId } from "./fascardReportPeriods";
 
 export type RevenueEntry = { id: string; date: string; amount: string; source: string; collectionId: string | null };
@@ -21,7 +22,7 @@ export function postedCardReceipts(deposits: CardDeposit[]): CardReceipt[] {
 }
 
 export function sumInRange(records: { date: string; amount: string | number }[], range: DateRange): number {
-  return records.filter((r) => inRange(r.date, range)).reduce((s, r) => s + Number(r.amount), 0);
+  return moneySum(records.filter((r) => inRange(r.date, range)).map(r => r.amount));
 }
 
 export type Metrics = {
@@ -29,6 +30,8 @@ export type Metrics = {
   coinRevenue: number;
   cardRevenue: number;
   vendingRevenue: number;
+  serviceRevenue: number;
+  otherRevenue: number;
   expenses: number;
   utilities: number;
   netProfit: number;
@@ -46,28 +49,28 @@ export function computeMetrics(
 ): Metrics {
   const inPeriod = revenue.filter((r) => inRange(r.date, range));
   const postedTotal = sumInRange(cardDeposits, range);
-  const grossRevenue = postedTotal + inPeriod.reduce((s, r) => s + Number(r.amount), 0);
-  const coinRevenue = inPeriod.filter((r) => r.source === "COIN").reduce((s, r) => s + Number(r.amount), 0);
-  const cardRevenue = postedTotal + inPeriod.filter((r) => r.source === "CARD").reduce((s, r) => s + Number(r.amount), 0);
-  const vendingRevenue = inPeriod.filter((r) => r.source === "VENDING").reduce((s, r) => s + Number(r.amount), 0);
-  const expensesTotal = sumInRange(expenses, range);
-  const utilitiesTotal = sumInRange(
-    utilities.map((u) => ({ date: u.billingPeriodEnd, amount: u.cost })),
-    range
-  );
+  const grossRevenue = moneySum([postedTotal, ...inPeriod.map(r => r.amount)]);
+  const coinRevenue = moneySum(inPeriod.filter(r => r.source === "COIN").map(r => r.amount));
+  const cardRevenue = moneySum([postedTotal, ...inPeriod.filter(r => r.source === "CARD").map(r => r.amount)]);
+  const vendingRevenue = moneySum(inPeriod.filter(r => r.source === "VENDING").map(r => r.amount));
+  const expensesTotal = moneySum(expenses.filter(e => invoiceInRange(e.date, range)).map(e => e.amount));
+  const utilitiesTotal = moneySum(utilities.filter(u => invoiceInRange(u.billingPeriodEnd, range)).map(u => u.cost));
   const depositsTotal = sumInRange(deposits, range);
 
-  const collectionIds = new Set(inPeriod.filter((r) => r.collectionId).map((r) => r.collectionId));
-  const singles = inPeriod.filter((r) => !r.collectionId).length;
+  const collections = inPeriod.filter(r => !["WDF", "LINEN"].includes(r.source));
+  const collectionIds = new Set(collections.filter((r) => r.collectionId).map((r) => r.collectionId));
+  const singles = collections.filter((r) => !r.collectionId).length;
 
   return {
     grossRevenue,
     coinRevenue,
     cardRevenue,
     vendingRevenue,
+    serviceRevenue: moneySum(inPeriod.filter(r => ["WDF", "LINEN"].includes(r.source)).map(r => r.amount)),
+    otherRevenue: moneySum(inPeriod.filter(r => !["COIN", "CARD", "VENDING", "WDF", "LINEN"].includes(r.source)).map(r => r.amount)),
     expenses: expensesTotal,
     utilities: utilitiesTotal,
-    netProfit: grossRevenue - expensesTotal - utilitiesTotal,
+    netProfit: moneySum([grossRevenue, -expensesTotal, -utilitiesTotal]),
     collections: collectionIds.size + singles,
     deposits: depositsTotal,
   };

@@ -14,3 +14,13 @@ export function businessMonthRange(now: Date) {
   const first = (monthIndex: number) => trafficDayStart(new Date(Date.UTC(year, monthIndex, 1, 12)));
   return { gte: first(month - 1), lt: first(month) };
 }
+
+export function businessDayStart(day: string): Date {
+  return trafficDayStart(new Date(day + "T12:00:00Z"));
+}
+
+export function nextBusinessDay(day: string): string {
+  const date = new Date(day + "T12:00:00Z");
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}

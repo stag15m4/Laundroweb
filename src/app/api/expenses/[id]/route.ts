@@ -22,7 +22,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.vendor !== undefined) data.vendor = body.vendor || null;
   if (body.notes !== undefined) data.notes = body.notes || null;
 
-  const expense = await prisma.expense.update({ where: { id }, data });
+  const expense = await prisma.$transaction(async tx => {
+    const updated = await tx.expense.update({ where: { id }, data });
+    if (id.startsWith("maintenance-")) await tx.maintenanceLog.updateMany({
+      where: { id: id.slice("maintenance-".length) },
+      data: { cost: updated.amount, date: updated.date, description: updated.description, vendor: updated.vendor },
+    });
+    return updated;
+  });
   return NextResponse.json(expense);
 }
 
@@ -32,6 +39,9 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const { id } = await params;
-  await prisma.expense.delete({ where: { id } });
+  await prisma.$transaction(async tx => {
+    await tx.expense.delete({ where: { id } });
+    if (id.startsWith("maintenance-")) await tx.maintenanceLog.updateMany({ where: { id: id.slice("maintenance-".length) }, data: { cost: null } });
+  });
   return NextResponse.json({ ok: true });
 }

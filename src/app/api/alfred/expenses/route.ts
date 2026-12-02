@@ -1,3 +1,5 @@
+import { invoiceFilter } from "@/lib/invoice-dates";
+import { generateDueRecurringExpenses } from "@/lib/recurringExpenses";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAlfredToken, alfredUnauthorized } from "@/lib/alfred-auth";
 import { alfredError, consumeProposal, createProposal, PROPOSAL_TTL_SECONDS } from "@/lib/alfred-write";
@@ -22,9 +24,10 @@ export async function GET(req: NextRequest) {
     return alfredError(400, "invalid_date", "`from` and `to` must be valid dates, e.g. 2026-10-26.");
   }
 
+  await generateDueRecurringExpenses();
   const entries = await prisma.expense.findMany({
     where: {
-      ...(range ? { date: range } : {}),
+      ...invoiceFilter("date", range),
       ...(category ? { category } : {}),
     },
     select: {

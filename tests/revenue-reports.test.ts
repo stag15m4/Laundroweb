@@ -32,3 +32,15 @@ test("posted settlements flow into report totals and charts once, with pending a
   }
   assert.equal(computeMetrics(getPeriodRange("month", new Date(2026, 9, 1)), revenue, [], [], [], cards).cardRevenue, 5);
 });
+
+test("services, refunds, and other revenue reconcile without adding payment counts to collections", () => {
+  const date = "2026-11-25T12:00:00Z";
+  const rows = ["WDF", "LINEN", "WDF", "OTHER"].map((source, i) => ({
+    id: "service-" + i, date, amount: ["30", "35", "-5", "10"][i], source, collectionId: null,
+  }));
+  const result = computeMetrics(getPeriodRange("month", new Date(2026, 10, 25)), rows, [], [], [], []);
+  assert.equal(result.serviceRevenue, 60);
+  assert.equal(result.otherRevenue, 10);
+  assert.equal(result.grossRevenue, result.coinRevenue + result.cardRevenue + result.vendingRevenue + result.serviceRevenue + result.otherRevenue);
+  assert.equal(result.collections, 1);
+});

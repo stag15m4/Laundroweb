@@ -1,3 +1,4 @@
+import { syncMaintenanceExpense } from "@/lib/maintenance-expense";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -9,7 +10,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const { id } = await params;
   const body = await req.json();
-  const log = await prisma.maintenanceLog.update({
+  const log = await prisma.$transaction(async tx => {
+    const updated = await tx.maintenanceLog.update({
     where: { id },
     data: {
       status: body.status,
@@ -17,6 +19,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       nextDueDate: body.nextDueDate ? new Date(body.nextDueDate) : undefined,
     },
     include: { machine: { select: { id: true, name: true, type: true } } },
+  });
+    await syncMaintenanceExpense(tx, updated);
+    return updated;
   });
   return NextResponse.json(log);
 }
@@ -27,6 +32,9 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const { id } = await params;
-  await prisma.maintenanceLog.delete({ where: { id } });
+  await prisma.$transaction(async tx => {
+    await tx.expense.deleteMany({ where: { id: "maintenance-" + id } });
+    await tx.maintenanceLog.delete({ where: { id } });
+  });
   return NextResponse.json({ ok: true });
 }

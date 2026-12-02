@@ -614,7 +614,7 @@ export default function RevenuePage() {
                       const d = row.deposit;
                       return <tr key={`deposit-${d.id}`} className="border-b">
                         <td className="px-6 py-3 whitespace-nowrap">Deposit</td>
-                        <td className="px-6 py-3 font-semibold">{formatCurrency(d.amount)}</td>
+                        <td className="px-6 py-3 font-semibold text-green-600">{formatCurrency(d.amount)}</td>
                         <td className="px-6 py-3 whitespace-nowrap"><SourceBadge label="FasCard" /><span className="ml-2 text-xs text-gray-500">{d.postedDate ? "Posted" : "Pending"}</span></td>
                         <td className="px-6 py-3">—</td><td className="px-6 py-3">—</td>
                         <td className="px-6 py-3">{[d.reference, d.notes].filter(Boolean).join(" · ")}</td>

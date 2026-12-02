@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { computeMetrics, sumInRange, reportRevenue, postedCardReceipts, type RevenueEntry, type UtilityBill, type Expense, type CashDeposit, type ChangerLog, type CardReceipt, type Metrics } from "@/lib/revenue-reports";
 import { formatCurrency } from "@/lib/utils";
 import {
   BarChart,
@@ -38,12 +39,6 @@ import {
   inRange,
   formatRangeLabel,
 } from "@/lib/report-periods";
-
-type RevenueEntry = { date: string; amount: string; source: string; collectionId: string | null };
-type UtilityBill = { type: string; billingPeriodEnd: string; cost: string; usageAmount: string };
-type Expense = { date: string; amount: string; category: string };
-type CashDeposit = { date: string; amount: string };
-type ChangerLog = { date: string; amount: string };
 
 type Turns = {
   month: string;
@@ -100,57 +95,6 @@ const PERIOD_TABS: { key: PeriodType; label: string }[] = [
   { key: "year", label: "Year" },
 ];
 
-function sumInRange(records: { date: string; amount: string | number }[], range: DateRange): number {
-  return records.filter((r) => inRange(r.date, range)).reduce((s, r) => s + Number(r.amount), 0);
-}
-
-type Metrics = {
-  grossRevenue: number;
-  coinRevenue: number;
-  cardRevenue: number;
-  vendingRevenue: number;
-  expenses: number;
-  utilities: number;
-  netProfit: number;
-  collections: number;
-  deposits: number;
-};
-
-function computeMetrics(
-  range: DateRange,
-  revenue: RevenueEntry[],
-  expenses: Expense[],
-  utilities: UtilityBill[],
-  deposits: CashDeposit[]
-): Metrics {
-  const inPeriod = revenue.filter((r) => inRange(r.date, range));
-  const grossRevenue = inPeriod.reduce((s, r) => s + Number(r.amount), 0);
-  const coinRevenue = inPeriod.filter((r) => r.source === "COIN").reduce((s, r) => s + Number(r.amount), 0);
-  const cardRevenue = inPeriod.filter((r) => r.source === "CARD").reduce((s, r) => s + Number(r.amount), 0);
-  const vendingRevenue = inPeriod.filter((r) => r.source === "VENDING").reduce((s, r) => s + Number(r.amount), 0);
-  const expensesTotal = sumInRange(expenses, range);
-  const utilitiesTotal = sumInRange(
-    utilities.map((u) => ({ date: u.billingPeriodEnd, amount: u.cost })),
-    range
-  );
-  const depositsTotal = sumInRange(deposits, range);
-
-  const collectionIds = new Set(inPeriod.filter((r) => r.collectionId).map((r) => r.collectionId));
-  const singles = inPeriod.filter((r) => !r.collectionId).length;
-
-  return {
-    grossRevenue,
-    coinRevenue,
-    cardRevenue,
-    vendingRevenue,
-    expenses: expensesTotal,
-    utilities: utilitiesTotal,
-    netProfit: grossRevenue - expensesTotal - utilitiesTotal,
-    collections: collectionIds.size + singles,
-    deposits: depositsTotal,
-  };
-}
-
 const METRIC_ROWS: { key: keyof Metrics; label: string; isCount?: boolean }[] = [
   { key: "grossRevenue", label: "Gross Revenue" },
   { key: "netProfit", label: "Net Profit" },
@@ -182,6 +126,8 @@ function DeltaBadge({ current, compare }: { current: number; compare: number }) 
 
 export default function ReportsPage() {
   const [revenue, setRevenue] = useState<RevenueEntry[]>([]);
+  const [cards, setCards] = useState<CardReceipt[]>([]);
+  const [loadError, setLoadError] = useState("");
   const [utilities, setUtilities] = useState<UtilityBill[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [deposits, setDeposits] = useState<CashDeposit[]>([]);
@@ -204,17 +150,22 @@ export default function ReportsPage() {
   useEffect(() => {
     Promise.all([
       fetch("/api/revenue").then((r) => r.json()),
+      fetch("/api/revenue/card-deposits").then(async r => {
+        if (!r.ok) throw new Error("Could not load FasCard receipts. Refresh to load complete reports.");
+        return r.json();
+      }),
       fetch("/api/utilities").then((r) => r.json()),
       fetch("/api/expenses").then((r) => r.json()),
       fetch("/api/cash/deposits").then((r) => r.json()),
       fetch("/api/cash/changer-log").then((r) => r.json()),
-    ]).then(([rev, util, exp, dep, changer]) => {
-      setRevenue(rev);
+    ]).then(([rev, cardLedger, util, exp, dep, changer]) => {
+      setRevenue(reportRevenue(rev));
+      setCards(postedCardReceipts(cardLedger.deposits));
       setUtilities(util);
       setExpenses(exp);
       if (Array.isArray(dep)) setDeposits(dep);
       if (Array.isArray(changer)) setChangerLogs(changer);
-    });
+    }).catch(error => setLoadError(error instanceof Error ? error.message : "Could not load reports. Please refresh."));
   }, []);
 
   // Switching period type keeps the same comparison *shape* where it still
@@ -242,15 +193,15 @@ export default function ReportsPage() {
     return comparisonOptions.find((o) => o.key === compareKey)?.range ?? null;
   }, [compareKey, customRange, comparisonOptions]);
 
-  const currentMetrics = computeMetrics(currentRange, revenue, expenses, utilities, deposits);
+  const currentMetrics = computeMetrics(currentRange, revenue, expenses, utilities, deposits, cards);
   const compareMetrics = compareRange
-    ? computeMetrics(compareRange, revenue, expenses, utilities, deposits)
+    ? computeMetrics(compareRange, revenue, expenses, utilities, deposits, cards)
     : null;
 
   const buckets = getChartBuckets(periodType, anchor);
   const chartData = buckets.map((b) => ({
     label: b.label,
-    amount: revenue.filter((r) => inRange(r.date, b.range)).reduce((s, r) => s + Number(r.amount), 0),
+    amount: sumInRange(revenue, b.range) + sumInRange(cards, b.range),
   }));
 
   const compareLabel =
@@ -276,6 +227,7 @@ export default function ReportsPage() {
       ]} />
 
       <div className="p-6 space-y-6">
+        {loadError && <p role="alert" className="text-red-600">{loadError}</p>}
         {/* ── Period selector ──────────────────────────────────────────── */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex rounded-lg border border-gray-200 p-1 bg-gray-50">

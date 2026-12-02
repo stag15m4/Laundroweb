@@ -1,4 +1,6 @@
 import { moneySum } from "./money";
+import { machineType } from "./card-allocation";
+import { cardAllocationForRange } from "./card-allocation-server";
 import { businessDay, businessDayStart, nextBusinessDay } from "./business-calendar";
 import { reportPeriodFromId } from "./fascardReportPeriods";
 import { prisma } from "@/lib/prisma";
@@ -8,7 +10,7 @@ import { prisma } from "@/lib/prisma";
  *   TPD = washer cycles ÷ (washers × days)
  *
  * All washer turns are estimated from recorded washer revenue and average vend price.
- * Unattributed card revenue is not guessed into washer revenue.
+ * Posted FasCard receipts use the preceding 30 days' coin revenue mix.
  *
  * Dryers are excluded on purpose, measured or not. A turn is a visit, and
  * the wash is what brings someone in; counting dryer cycles as turns
@@ -46,6 +48,10 @@ export type TurnsResult = {
   estimated: {
     washerCount: number;
     washerRevenue: number;
+    recordedWasherRevenue: number;
+    cardWasherRevenue: number;
+    cardDryerRevenue: number;
+    unallocatedCardRevenue: number;
     ambiguousRevenue: number;
     totalRevenue: number;
     unattributedRevenue: number;
@@ -98,6 +104,10 @@ export async function computeTurns(month: string | null): Promise<TurnsResult> {
       estimated: {
         washerCount: 0,
         washerRevenue: 0,
+        recordedWasherRevenue: 0,
+        cardWasherRevenue: 0,
+        cardDryerRevenue: 0,
+        unallocatedCardRevenue: 0,
         ambiguousRevenue: 0,
         totalRevenue: 0,
         unattributedRevenue: 0,
@@ -109,7 +119,7 @@ export async function computeTurns(month: string | null): Promise<TurnsResult> {
     };
   }
 
-  const [washers, entries, pricing, deposits] = await Promise.all([
+  const [washers, entries, pricing, allocation] = await Promise.all([
     prisma.machine.findMany({
       where: { type: "WASHER", status: { not: "RETIRED" } },
       select: { id: true, model: true },
@@ -118,13 +128,15 @@ export async function computeTurns(month: string | null): Promise<TurnsResult> {
       where: { date: { gte: start, lt: end } },
       select: {
         id: true,
+        date: true,
+        source: true,
         amount: true,
         machineType: true,
         machine: { select: { id: true, type: true } },
       },
     }),
     prisma.machineModelPricing.findMany({ where: { machineType: "WASHER" } }),
-    prisma.cardDeposit.aggregate({ where: { postedDate: { gte: start, lt: end } }, _sum: { amount: true } }),
+    cardAllocationForRange(start, end),
   ]);
 
   const totalWasherCount = washers.length;
@@ -143,19 +155,20 @@ export async function computeTurns(month: string | null): Promise<TurnsResult> {
       ? pricedUnmapped.reduce((sum, w) => sum + priceByModel.get(w.model!)!, 0) / pricedUnmapped.length
       : null;
 
-  let unmappedWasherRevenue = 0;
-  let totalRevenue = Number(deposits._sum.amount ?? 0);
-  let unattributed = totalRevenue;
+  let recordedWasherRevenue = 0;
+  let totalRevenue = moneySum(Object.values(allocation));
+  let unattributed = allocation.unallocated;
 
   for (const entry of entries) {
-    if (reportPeriodFromId(entry.id)) continue;
+    if (entry.date < start || reportPeriodFromId(entry.id)) continue;
     const amount = Number(entry.amount);
     totalRevenue = moneySum([totalRevenue, amount]);
-    const type = entry.machine?.type ?? entry.machineType ?? null;
-    if (type === "WASHER") unmappedWasherRevenue = moneySum([unmappedWasherRevenue, amount]);
+    const type = machineType({ ...entry, amount });
+    if (type === "WASHER") recordedWasherRevenue = moneySum([recordedWasherRevenue, amount]);
     if (type === null) unattributed = moneySum([unattributed, amount]);
   }
 
+  const unmappedWasherRevenue = moneySum([recordedWasherRevenue, allocation.washer]);
   const canEstimateUnmapped = washers.length === 0 || Boolean(assumedVend);
   const estimatedTurns = washers.length === 0 ? 0 : assumedVend ? unmappedWasherRevenue / assumedVend : null;
 
@@ -188,6 +201,10 @@ export async function computeTurns(month: string | null): Promise<TurnsResult> {
     estimated: {
       washerCount: washers.length,
       washerRevenue: unmappedWasherRevenue,
+      recordedWasherRevenue,
+      cardWasherRevenue: allocation.washer,
+      cardDryerRevenue: allocation.dryer,
+      unallocatedCardRevenue: allocation.unallocated,
       ambiguousRevenue: 0,
       totalRevenue,
       unattributedRevenue: unattributed,

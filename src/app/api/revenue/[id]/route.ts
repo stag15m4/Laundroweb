@@ -38,7 +38,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       notes: body.notes || null,
       collectedBy: body.collectedBy || null,
     },
-    include: { machine: { select: { id: true, name: true } } },
+    include: { machine: { select: { id: true, name: true, type: true } } },
   });
 
   return NextResponse.json(entry);

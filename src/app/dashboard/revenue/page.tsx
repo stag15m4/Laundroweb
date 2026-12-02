@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { moneySum } from "@/lib/money";
+import { allocateCardReceipts } from "@/lib/card-allocation";
 import { businessDay, businessZone, businessDayStart, nextBusinessDay } from "@/lib/business-calendar";
 import { reportPeriodFromId } from "@/lib/fascardReportPeriods";
 import { buildRevenueCsv, buildRevenuePdf, type RevenueExportData } from "@/lib/revenue-export";
@@ -31,7 +32,7 @@ type RevenueEntry = {
   source: string;
   notes: string | null;
   collectedBy: string | null;
-  machine: { id: string; name: string } | null;
+  machine: { id: string; name: string; type?: string } | null;
   machineType: string | null;
   collectionId: string | null;
 };
@@ -228,6 +229,7 @@ export default function RevenuePage() {
   const [selected, setSelected] = useState<Deposit | null>(null);
   const deposits = ledger?.deposits ?? [];
   const posted = deposits.filter(d => d.postedDate);
+  const cardAllocations = new Map(allocateCardReceipts(entries, posted.map(d => ({ id: d.id, date: d.postedDate!, amount: d.amount }))).map(a => [a.id, a]));
   const receipts = entries.filter(e => !reportPeriodFromId(e.id));
   const count = receipts.length + posted.length;
   const total = moneySum([ledger?.postedTotal ?? 0, ...receipts.map(e => e.amount)]);
@@ -615,11 +617,12 @@ export default function RevenuePage() {
                       {open && bucket.rows.map((row) => {
                     if (row.kind === "deposit") {
                       const d = row.deposit;
+                      const allocation = cardAllocations.get(d.id);
                       return <tr key={`deposit-${d.id}`} className="border-b">
                         <td className="px-6 py-3 whitespace-nowrap">Deposit</td>
                         <td className="px-6 py-3 font-semibold text-green-600">{formatCurrency(d.amount)}</td>
                         <td className="px-6 py-3 whitespace-nowrap"><SourceBadge label="FasCard" /><span className="ml-2 text-xs text-gray-500">{d.postedDate ? "Posted" : "Pending"}</span></td>
-                        <td className="px-6 py-3">—</td><td className="px-6 py-3">—</td>
+                        <td className="px-6 py-3 text-xs text-gray-500">{allocation ? allocation.unallocated ? "Unallocated (no coin mix)" : <><div>Washer est. {formatCurrency(allocation.washer)}</div><div>Dryer est. {formatCurrency(allocation.dryer)}</div></> : "—"}</td><td className="px-6 py-3">—</td>
                         <td className="px-6 py-3">{[d.reference, d.notes].filter(Boolean).join(" · ")}</td>
                         <td>{isOwner && !d.postedDate && <Button variant="outline" size="sm" onClick={() => setSelected({ ...d })}>Mark posted</Button>}</td>
                       </tr>;

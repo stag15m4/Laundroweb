@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { businessDay } from "@/lib/business-calendar";
 import { moneySum } from "@/lib/money";
+import { allocateCardReceipts, summarizeCardAllocation, machineType } from "@/lib/card-allocation";
 import { computeMetrics, sumInRange, reportRevenue, postedCardReceipts, type RevenueEntry, type UtilityBill, type Expense, type CashDeposit, type ChangerLog, type CardReceipt, type Metrics } from "@/lib/revenue-reports";
 import { formatCurrency } from "@/lib/utils";
 import {
@@ -56,6 +57,10 @@ type Turns = {
   estimated: {
     washerCount: number;
     washerRevenue: number;
+    recordedWasherRevenue: number;
+    cardWasherRevenue: number;
+    cardDryerRevenue: number;
+    unallocatedCardRevenue: number;
     ambiguousRevenue: number;
     totalRevenue: number;
     unattributedRevenue: number;
@@ -204,6 +209,12 @@ export default function ReportsPage() {
   }, [compareKey, customRange, comparisonOptions]);
 
   const currentMetrics = computeMetrics(currentRange, revenue, expenses, utilities, deposits, cards);
+  const allocatedCards = useMemo(() => allocateCardReceipts(revenue, cards), [revenue, cards]);
+  const equipmentCards = summarizeCardAllocation(allocatedCards.filter(r => inRange(r.date, currentRange)));
+  const equipmentCoins = revenue.filter(r => r.source === "COIN" && inRange(r.date, currentRange));
+  const washerCoins = moneySum(equipmentCoins.filter(r => machineType(r) === "WASHER").map(r => r.amount));
+  const dryerCoins = moneySum(equipmentCoins.filter(r => machineType(r) === "DRYER").map(r => r.amount));
+  const otherCoins = moneySum([currentMetrics.coinRevenue, -washerCoins, -dryerCoins]);
   const compareMetrics = compareRange
     ? computeMetrics(compareRange, revenue, expenses, utilities, deposits, cards)
     : null;
@@ -314,7 +325,24 @@ export default function ReportsPage() {
           </CardContent>
         </Card>
 
-        {/* ── Turns per day — unchanged from before ───────────────────── */}
+        <Card>
+          <CardHeader><CardTitle className="text-base">Washer and Dryer Revenue</CardTitle></CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm tabular-nums">
+                <thead className="text-gray-500"><tr><th className="text-left pb-2">Equipment</th><th className="text-right pb-2">Coin</th><th className="text-right pb-2">FasCard (est.)</th><th className="text-right pb-2">Combined</th></tr></thead>
+                <tbody className="divide-y">
+                  {[["Washers", washerCoins, equipmentCards.washer], ["Dryers", dryerCoins, equipmentCards.dryer], ["Unallocated", otherCoins, equipmentCards.unallocated]].map(([label, coin, card]) => (
+                    <tr key={String(label)}><td className="py-3">{label}</td><td className="text-right">{formatCurrency(Number(coin))}</td><td className="text-right">{formatCurrency(Number(card))}</td><td className="text-right font-semibold">{formatCurrency(moneySum([Number(coin), Number(card)]))}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-gray-500">Each posted FasCard deposit is split using this store&apos;s coin revenue from the preceding 30 days. If either machine type lacks positive coin revenue, the deposit stays unallocated. Pending deposits are excluded; recorded deposit totals are unchanged.</p>
+          </CardContent>
+        </Card>
+
+        {/* ── Turns per day ───────────────────── */}
         {turns && (
           <Card>
             <CardHeader>
@@ -366,7 +394,15 @@ export default function ReportsPage() {
                       {turns.estimated.washerCount > 0 && (
                         <>
                           <div className="flex justify-between gap-4">
-                            <dt className="text-gray-500">Recorded washer revenue ({turns.estimated.washerCount})</dt>
+                            <dt className="text-gray-500">Recorded washer revenue</dt>
+                            <dd className="tabular-nums">{formatCurrency(turns.estimated.recordedWasherRevenue)}</dd>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <dt className="text-gray-500">+ Estimated FasCard washer receipts</dt>
+                            <dd className="tabular-nums">{formatCurrency(turns.estimated.cardWasherRevenue)}</dd>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <dt className="text-gray-500">Combined washer revenue</dt>
                             <dd className="tabular-nums">{formatCurrency(turns.estimated.washerRevenue)}</dd>
                           </div>
                           <div className="flex justify-between gap-4">
@@ -394,7 +430,7 @@ export default function ReportsPage() {
                     {turns.estimated.unattributedRevenue > 0 && (
                       <p className="mt-3 text-xs text-amber-700 bg-amber-50 rounded-md px-3 py-2">
                         {formatCurrency(turns.estimated.unattributedRevenue)} of this month&apos;s revenue is not
-                        allocated to a machine type and is excluded from estimated turns. FasCard settlements combine washer and dryer receipts.
+                        allocated to a machine type and is excluded from estimated turns. This includes FasCard deposits without enough coin mix data.
                       </p>
                     )}
                     {turns.estimated.washerCount > 0 && turns.estimated.pricedWashers < turns.estimated.washerCount && (
@@ -405,7 +441,7 @@ export default function ReportsPage() {
                       </p>
                     )}
                     <p className="mt-2 text-xs text-gray-400">
-                      Turns use recorded washer revenue and the average configured cycle price. Collection timing, missing machine attribution, cycle mix, and current machine counts affect this estimate.
+                      Turns use recorded washer revenue plus estimated FasCard washer receipts and the average configured cycle price. Collection timing, differences in card and coin customer preferences, cycle mix, and current machine counts affect this estimate.
                     </p>
                   </div>
                 </div>

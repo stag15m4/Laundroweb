@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   const entries = await prisma.revenueEntry.findMany({
     where,
     orderBy: { date: "desc" },
-    include: { machine: { select: { id: true, name: true } } },
+    include: { machine: { select: { id: true, name: true, type: true } } },
   });
 
   return NextResponse.json(entries);
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
       notes: body.notes || null,
       collectedBy: body.collectedBy || null,
     },
-    include: { machine: { select: { id: true, name: true } } },
+    include: { machine: { select: { id: true, name: true, type: true } } },
   });
 
   return NextResponse.json(entry, { status: 201 });

@@ -2,7 +2,7 @@ import { moneySum } from "./money";
 import { inRange, invoiceInRange, type DateRange } from "./report-periods";
 import { reportPeriodFromId } from "./fascardReportPeriods";
 
-export type RevenueEntry = { id: string; date: string; amount: string; source: string; collectionId: string | null };
+export type RevenueEntry = { id: string; date: string; amount: string; source: string; collectionId: string | null; machineType?: string | null; machine?: { type?: string | null } | null };
 export type UtilityBill = { type: string; billingPeriodEnd: string; cost: string; usageAmount: string };
 export type Expense = { date: string; amount: string; category: string };
 export type CashDeposit = { date: string; amount: string };

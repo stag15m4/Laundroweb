@@ -2,6 +2,7 @@ import { invoiceRangeWhere } from "@/lib/invoice-dates";
 import { serviceReceipts } from "@/lib/service-receipts";
 import { businessDay, businessMonthRange } from "@/lib/business-calendar";
 import { moneySum } from "@/lib/money";
+import { cardAllocationForRange } from "@/lib/card-allocation-server";
 import { generateDueRecurringExpenses } from "@/lib/recurringExpenses";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAlfredToken, alfredUnauthorized } from "@/lib/alfred-auth";
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
     utilTotal, utilByType,
     expTotal, expByCategory,
     maintTotal, maintCount,
-    machineStatuses,
+    machineStatuses, cardAllocation,
   ] = await Promise.all([
     prisma.cardDeposit.aggregate({ where: { postedDate: { gte: start, lt: end } }, _sum: { amount: true } }),
     serviceReceipts({ gte: start, lt: end }),
@@ -62,6 +63,7 @@ export async function GET(req: NextRequest) {
     }),
     prisma.maintenanceLog.count({ where: { date: { gte: start, lt: end } } }),
     prisma.machine.groupBy({ by: ["status"], _count: { id: true } }),
+    cardAllocationForRange(start, end),
   ]);
 
   const revenue = moneySum([Number(revTotal._sum.amount ?? 0), Number(cards._sum.amount ?? 0), ...services.map(p => p.amount)]);
@@ -77,6 +79,7 @@ export async function GET(req: NextRequest) {
     revenue: {
       total: revenue,
       bySource,
+      estimatedFasCardAllocation: { ...cardAllocation, method: "Store coin washer/dryer revenue over the 30 completed days preceding each posted deposit; already included in CARD revenue." },
     },
     utilities: {
       total: utilities,

@@ -13,7 +13,7 @@
 | Average entry | Eligible receipt total ÷ eligible underlying receipt count; not average per grouped day. |
 | Comparison | (Current − previous) ÷ previous × 100 when previous is nonzero. No percentage is presented for a zero baseline. Negative baselines need interpretation. |
 | Utility period | Billing-period end date; no proration. Expenses use their recorded expense date. |
-| Estimated turns | Attributed washer receipts ÷ assumed vend price ÷ (current active washers × calendar operating days). Unallocated card money cannot be assigned to washers or dryers. |
+| Estimated turns | (Attributed washer receipts + estimated FasCard washer receipts) ÷ assumed vend price ÷ (current active washers × calendar operating days). Each posted FasCard receipt uses the store's preceding 30 completed Eastern calendar days of attributed coin washer/dryer revenue; unallocated receipts are excluded. |
 | Estimated fixed/utility cost per load | Prior month's recurring expenses and utility bills ÷ projected selected-month washer turns. Excludes one-off repairs, labor, consumables and other costs unless represented in those included categories. It is not full cost per load. |
 
 Money aggregation uses integer cents. Rate/weight calculations retain their defined precision and round at the charge boundary. Reports, dashboard, exports, revenue entries, and Alfred receive WDF/linen payments from the original payment records, without copying them into another ledger. Voided payments are excluded. Refunds are negative on their own receipt dates; cancellation does not erase historical payments and refunds.
@@ -42,7 +42,7 @@ The following cannot be certified from arithmetic alone:
 - Whether historical maintenance costs already have separately entered Expenses. Equal amounts alone are insufficient evidence. Unlinked historical repairs require review before backfilling to avoid duplication.
 - Manual CARD entries may duplicate bank settlements if someone entered the same receipt twice. Machine-start reference entries are excluded automatically, but unrelated manual entries lack a settlement identifier.
 - No sales-tax calculation or separate tax-liability fields currently exist in WDF/linen. Current service totals include the recorded payment amount without a tax split. No tax rate or tax treatment is inferred by this change.
-- Turns use collection timing, average configured prices and today's active machine roster. Actual cycle mix and historical active-machine counts are unavailable. Card settlements have no washer/dryer split. These are estimates, not verified cycle counts.
+- Turns use collection timing, average configured prices and today's active machine roster. Actual cycle mix and historical active-machine counts are unavailable. FasCard allocations use historical coin proportions, rounded per deposit with the remainder assigned to dryers; no additional revenue records are written. Both coin categories must have positive receipts or the settlement remains unallocated. Historical edits may change estimates. These are estimates, not verified cycle counts.
 - Cost/load is a limited fixed/utility estimate; net profit reflects recorded expenses and utilities, not missing costs, depreciation or tax adjustments.
 - A void removes an erroneous payment from historical totals. A real refund must be recorded as a refund, not as a void. A cash refund after banking the cash can make the safe negative and requires a real-world cash-source correction, not clamping the number to zero.
 

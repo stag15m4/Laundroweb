@@ -1,3 +1,6 @@
+import { moneySum } from "./money";
+import { businessDay, businessDayStart, nextBusinessDay } from "./business-calendar";
+import { reportPeriodFromId } from "./fascardReportPeriods";
 import { prisma } from "@/lib/prisma";
 /**
  * Turns per day — how many times the average washer runs in a day.
@@ -57,42 +60,25 @@ export type TurnsResult = {
 export async function openDate(): Promise<Date | null> {
   const setting = await prisma.setting.findUnique({ where: { key: "business.openDate" } });
   if (!setting || !/^\d{4}-\d{2}-\d{2}$/.test(setting.value)) return null;
-  return new Date(`${setting.value}T00:00:00.000Z`);
+  return businessDayStart(setting.value);
 }
 
-export function monthRange(month: string | null, opened: Date | null) {
-  const now = new Date();
-  const valid = month && /^\d{4}-\d{2}$/.test(month);
-  const year = valid ? Number(month!.slice(0, 4)) : now.getUTCFullYear();
-  const mon = valid ? Number(month!.slice(5, 7)) - 1 : now.getUTCMonth();
-
-  const start = new Date(Date.UTC(year, mon, 1));
-  const end = new Date(Date.UTC(year, mon + 1, 1));
-  const label = `${year}-${String(mon + 1).padStart(2, "0")}`;
-
-  // The store wasn't open for the whole month (either this is the opening
-  // month itself, or the opening date just wasn't set until today) -- count
-  // elapsed days from the opening date, not the 1st, so turns-per-day isn't
-  // diluted by days before there was any business to turn.
-  const effectiveStart = opened && opened.getTime() > start.getTime() ? opened : start;
-
-  // No operating days have happened yet in this month: either the opening
-  // date falls in a later month entirely, or (an owner can enter a future
-  // date) it's later this same month than "now" -- either way there's
-  // nothing to divide by, and the one-day floor below would otherwise count
-  // whatever transactions exist before an opening date that hasn't arrived.
-  if (effectiveStart.getTime() >= end.getTime() || effectiveStart.getTime() > now.getTime()) {
+export function monthRange(month: string | null, opened: Date | null, now = new Date()) {
+  const label = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : businessDay(now).slice(0, 7);
+  const [year, mon] = label.split("-").map(Number);
+  const firstDay = label + "-01";
+  const endDay = new Date(Date.UTC(year, mon, 1, 12)).toISOString().slice(0, 10);
+  const effectiveDay = opened && businessDay(opened) > firstDay ? businessDay(opened) : firstDay;
+  const start = businessDayStart(effectiveDay);
+  const end = businessDayStart(endDay);
+  const today = businessDay(now);
+  if (effectiveDay >= endDay || effectiveDay > today) {
     return { start, end, label, days: 0, daysInMonth: 0, partial: true, notYetOpen: true };
   }
-
-  // Days that have actually happened. Dividing a part-month by its full length
-  // would report a quiet store that is really only a few days in.
-  const daysInMonth = Math.round((end.getTime() - effectiveStart.getTime()) / 86_400_000);
-  const elapsed = Math.ceil((now.getTime() - effectiveStart.getTime()) / 86_400_000);
-  const days = Math.max(1, Math.min(daysInMonth, elapsed));
-  const partial = days < daysInMonth;
-
-  return { start, end, label, days, daysInMonth, partial, notYetOpen: false };
+  const countDays = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+  const daysInMonth = countDays(effectiveDay, endDay);
+  const days = Math.min(daysInMonth, countDays(effectiveDay, nextBusinessDay(today)));
+  return { start, end, label, days, daysInMonth, partial: days < daysInMonth, notYetOpen: false };
 }
 
 export async function computeTurns(month: string | null): Promise<TurnsResult> {
@@ -123,7 +109,7 @@ export async function computeTurns(month: string | null): Promise<TurnsResult> {
     };
   }
 
-  const [washers, entries, pricing] = await Promise.all([
+  const [washers, entries, pricing, deposits] = await Promise.all([
     prisma.machine.findMany({
       where: { type: "WASHER", status: { not: "RETIRED" } },
       select: { id: true, model: true },
@@ -131,12 +117,14 @@ export async function computeTurns(month: string | null): Promise<TurnsResult> {
     prisma.revenueEntry.findMany({
       where: { date: { gte: start, lt: end } },
       select: {
+        id: true,
         amount: true,
         machineType: true,
         machine: { select: { id: true, type: true } },
       },
     }),
     prisma.machineModelPricing.findMany({ where: { machineType: "WASHER" } }),
+    prisma.cardDeposit.aggregate({ where: { postedDate: { gte: start, lt: end } }, _sum: { amount: true } }),
   ]);
 
   const totalWasherCount = washers.length;
@@ -156,15 +144,16 @@ export async function computeTurns(month: string | null): Promise<TurnsResult> {
       : null;
 
   let unmappedWasherRevenue = 0;
-  let totalRevenue = 0;
-  let unattributed = 0;
+  let totalRevenue = Number(deposits._sum.amount ?? 0);
+  let unattributed = totalRevenue;
 
   for (const entry of entries) {
+    if (reportPeriodFromId(entry.id)) continue;
     const amount = Number(entry.amount);
-    totalRevenue += amount;
+    totalRevenue = moneySum([totalRevenue, amount]);
     const type = entry.machine?.type ?? entry.machineType ?? null;
-    if (type === "WASHER") unmappedWasherRevenue += amount;
-    if (type === null) unattributed += amount;
+    if (type === "WASHER") unmappedWasherRevenue = moneySum([unmappedWasherRevenue, amount]);
+    if (type === null) unattributed = moneySum([unattributed, amount]);
   }
 
   const canEstimateUnmapped = washers.length === 0 || Boolean(assumedVend);

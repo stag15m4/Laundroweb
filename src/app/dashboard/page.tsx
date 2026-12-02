@@ -1,3 +1,5 @@
+import { serviceReceipts } from "@/lib/service-receipts";
+import { moneySum } from "@/lib/money";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -13,21 +15,25 @@ import { businessMonthRange, businessZone } from "@/lib/business-calendar";
 async function getDashboardData(now: Date) {
   const range = businessMonthRange(now);
 
-  const [monthRevenue, postedCards, machineCount, outOfOrderCount, pendingMaintenance, recentRevenue, recentMaintenance, allProducts, latestUtility] =
+  const [monthRevenue, postedCards, services, machineCount, outOfOrderCount, pendingMaintenance, recentRevenue, recentCards, recentServices, recentMaintenance, allProducts, latestUtility] =
     await Promise.all([
       prisma.revenueEntry.aggregate({
         where: { date: range, NOT: [{ id: { startsWith: "fascard-daily-" } }, { id: { startsWith: "fascard-period-" } }] },
         _sum: { amount: true },
       }),
       prisma.cardDeposit.aggregate({ where: { postedDate: range }, _sum: { amount: true } }),
+      serviceReceipts(range),
       prisma.machine.count({ where: { status: { not: "RETIRED" } } }),
       prisma.machine.count({ where: { status: "OUT_OF_ORDER" } }),
       prisma.maintenanceLog.count({ where: { status: { in: ["SCHEDULED", "OVERDUE"] } } }),
       prisma.revenueEntry.findMany({
+        where: { NOT: [{ id: { startsWith: "fascard-daily-" } }, { id: { startsWith: "fascard-period-" } }] },
         take: 5,
         orderBy: { date: "desc" },
         include: { machine: { select: { name: true } } },
       }),
+      prisma.cardDeposit.findMany({ where: { postedDate: { not: null } }, orderBy: { postedDate: "desc" }, take: 5 }),
+      serviceReceipts(),
       prisma.maintenanceLog.findMany({
         take: 5,
         orderBy: { date: "desc" },
@@ -40,11 +46,11 @@ async function getDashboardData(now: Date) {
   const lowStockProducts = allProducts.filter((p) => p.currentStock <= p.minimumStock);
 
   return {
-    monthRevenue: Number(monthRevenue._sum.amount ?? 0) + Number(postedCards._sum.amount ?? 0),
+    monthRevenue: moneySum([Number(monthRevenue._sum.amount ?? 0), Number(postedCards._sum.amount ?? 0), ...services.map(p => p.amount)]),
     machineCount,
     outOfOrderCount,
     pendingMaintenance,
-    recentRevenue,
+    recentRevenue: [...recentRevenue.map(r => ({ ...r, amount: Number(r.amount) })), ...recentCards.map(d => ({ id: d.id, date: d.postedDate!, amount: Number(d.amount), source: "FasCard", machine: null })), ...recentServices.map(p => ({ ...p, date: new Date(p.date), amount: Number(p.amount) }))].sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, 5),
     recentMaintenance,
     lowStockProducts,
     latestUtility,

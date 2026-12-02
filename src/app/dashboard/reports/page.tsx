@@ -8,6 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { businessDay } from "@/lib/business-calendar";
+import { moneySum } from "@/lib/money";
+import { computeMetrics, sumInRange, reportRevenue, postedCardReceipts, type RevenueEntry, type UtilityBill, type Expense, type CashDeposit, type ChangerLog, type CardReceipt, type Metrics } from "@/lib/revenue-reports";
 import { formatCurrency } from "@/lib/utils";
 import {
   BarChart,
@@ -36,14 +39,9 @@ import {
   getComparisonOptions,
   getChartBuckets,
   inRange,
+  invoiceInRange,
   formatRangeLabel,
 } from "@/lib/report-periods";
-
-type RevenueEntry = { date: string; amount: string; source: string; collectionId: string | null };
-type UtilityBill = { type: string; billingPeriodEnd: string; cost: string; usageAmount: string };
-type Expense = { date: string; amount: string; category: string };
-type CashDeposit = { date: string; amount: string };
-type ChangerLog = { date: string; amount: string };
 
 type Turns = {
   month: string;
@@ -100,63 +98,14 @@ const PERIOD_TABS: { key: PeriodType; label: string }[] = [
   { key: "year", label: "Year" },
 ];
 
-function sumInRange(records: { date: string; amount: string | number }[], range: DateRange): number {
-  return records.filter((r) => inRange(r.date, range)).reduce((s, r) => s + Number(r.amount), 0);
-}
-
-type Metrics = {
-  grossRevenue: number;
-  coinRevenue: number;
-  cardRevenue: number;
-  vendingRevenue: number;
-  expenses: number;
-  utilities: number;
-  netProfit: number;
-  collections: number;
-  deposits: number;
-};
-
-function computeMetrics(
-  range: DateRange,
-  revenue: RevenueEntry[],
-  expenses: Expense[],
-  utilities: UtilityBill[],
-  deposits: CashDeposit[]
-): Metrics {
-  const inPeriod = revenue.filter((r) => inRange(r.date, range));
-  const grossRevenue = inPeriod.reduce((s, r) => s + Number(r.amount), 0);
-  const coinRevenue = inPeriod.filter((r) => r.source === "COIN").reduce((s, r) => s + Number(r.amount), 0);
-  const cardRevenue = inPeriod.filter((r) => r.source === "CARD").reduce((s, r) => s + Number(r.amount), 0);
-  const vendingRevenue = inPeriod.filter((r) => r.source === "VENDING").reduce((s, r) => s + Number(r.amount), 0);
-  const expensesTotal = sumInRange(expenses, range);
-  const utilitiesTotal = sumInRange(
-    utilities.map((u) => ({ date: u.billingPeriodEnd, amount: u.cost })),
-    range
-  );
-  const depositsTotal = sumInRange(deposits, range);
-
-  const collectionIds = new Set(inPeriod.filter((r) => r.collectionId).map((r) => r.collectionId));
-  const singles = inPeriod.filter((r) => !r.collectionId).length;
-
-  return {
-    grossRevenue,
-    coinRevenue,
-    cardRevenue,
-    vendingRevenue,
-    expenses: expensesTotal,
-    utilities: utilitiesTotal,
-    netProfit: grossRevenue - expensesTotal - utilitiesTotal,
-    collections: collectionIds.size + singles,
-    deposits: depositsTotal,
-  };
-}
-
 const METRIC_ROWS: { key: keyof Metrics; label: string; isCount?: boolean }[] = [
   { key: "grossRevenue", label: "Gross Revenue" },
   { key: "netProfit", label: "Net Profit" },
   { key: "coinRevenue", label: "Coin Revenue" },
   { key: "cardRevenue", label: "Card Revenue" },
   { key: "vendingRevenue", label: "Vending Revenue" },
+  { key: "serviceRevenue", label: "WDF and Linen Receipts" },
+  { key: "otherRevenue", label: "Other Revenue" },
   { key: "expenses", label: "Expenses" },
   { key: "utilities", label: "Utilities" },
   { key: "deposits", label: "Cash Deposited" },
@@ -182,6 +131,8 @@ function DeltaBadge({ current, compare }: { current: number; compare: number }) 
 
 export default function ReportsPage() {
   const [revenue, setRevenue] = useState<RevenueEntry[]>([]);
+  const [cards, setCards] = useState<CardReceipt[]>([]);
+  const [loadError, setLoadError] = useState("");
   const [utilities, setUtilities] = useState<UtilityBill[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [deposits, setDeposits] = useState<CashDeposit[]>([]);
@@ -190,31 +141,41 @@ export default function ReportsPage() {
   const [costPerLoad, setCostPerLoad] = useState<CostPerLoad | null>(null);
 
   const [periodType, setPeriodType] = useState<PeriodType>("month");
-  const [anchor, setAnchor] = useState(() => new Date());
+  const [anchor, setAnchor] = useState(() => new Date(businessDay() + "T12:00:00"));
   const [compareKey, setCompareKey] = useState("prior-month");
   const [customRange, setCustomRange] = useState<{ start: string; end: string }>({ start: "", end: "" });
   const [comparePickerOpen, setComparePickerOpen] = useState(false);
   const [dateJumpOpen, setDateJumpOpen] = useState(false);
 
+  const metricMonth = format(anchor, "yyyy-MM");
   useEffect(() => {
-    fetch("/api/kpis/turns").then((r) => r.json()).then(setTurns).catch(() => undefined);
-    fetch("/api/kpis/cost-per-load").then((r) => r.json()).then(setCostPerLoad).catch(() => undefined);
-  }, []);
+    let active = true;
+    setTurns(null); setCostPerLoad(null);
+    fetch("/api/kpis/turns?month=" + metricMonth).then(r => r.json()).then(data => { if (active) setTurns(data); }).catch(() => undefined);
+    fetch("/api/kpis/cost-per-load?month=" + metricMonth).then(r => r.json()).then(data => { if (active) setCostPerLoad(data); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [metricMonth]);
 
   useEffect(() => {
     Promise.all([
       fetch("/api/revenue").then((r) => r.json()),
+      fetch("/api/revenue/service-receipts").then(async r => { if (!r.ok) throw new Error("Could not load service payments."); return r.json(); }),
+      fetch("/api/revenue/card-deposits").then(async r => {
+        if (!r.ok) throw new Error("Could not load FasCard receipts. Refresh to load complete reports.");
+        return r.json();
+      }),
       fetch("/api/utilities").then((r) => r.json()),
       fetch("/api/expenses").then((r) => r.json()),
       fetch("/api/cash/deposits").then((r) => r.json()),
       fetch("/api/cash/changer-log").then((r) => r.json()),
-    ]).then(([rev, util, exp, dep, changer]) => {
-      setRevenue(rev);
+    ]).then(([rev, services, cardLedger, util, exp, dep, changer]) => {
+      setRevenue(reportRevenue([...rev, ...services]));
+      setCards(postedCardReceipts(cardLedger.deposits));
       setUtilities(util);
       setExpenses(exp);
       if (Array.isArray(dep)) setDeposits(dep);
       if (Array.isArray(changer)) setChangerLogs(changer);
-    });
+    }).catch(error => setLoadError(error instanceof Error ? error.message : "Could not load reports. Please refresh."));
   }, []);
 
   // Switching period type keeps the same comparison *shape* where it still
@@ -242,15 +203,15 @@ export default function ReportsPage() {
     return comparisonOptions.find((o) => o.key === compareKey)?.range ?? null;
   }, [compareKey, customRange, comparisonOptions]);
 
-  const currentMetrics = computeMetrics(currentRange, revenue, expenses, utilities, deposits);
+  const currentMetrics = computeMetrics(currentRange, revenue, expenses, utilities, deposits, cards);
   const compareMetrics = compareRange
-    ? computeMetrics(compareRange, revenue, expenses, utilities, deposits)
+    ? computeMetrics(compareRange, revenue, expenses, utilities, deposits, cards)
     : null;
 
   const buckets = getChartBuckets(periodType, anchor);
   const chartData = buckets.map((b) => ({
     label: b.label,
-    amount: revenue.filter((r) => inRange(r.date, b.range)).reduce((s, r) => s + Number(r.amount), 0),
+    amount: moneySum([sumInRange(revenue, b.range), sumInRange(cards, b.range)]),
   }));
 
   const compareLabel =
@@ -258,10 +219,10 @@ export default function ReportsPage() {
       ? formatRangeLabel(compareRange)
       : comparisonOptions.find((o) => o.key === compareKey)?.label ?? "Compare";
 
-  const periodUtilities = utilities.filter((u) => inRange(u.billingPeriodEnd, currentRange));
-  const periodUtilitiesTotal = periodUtilities.reduce((s, u) => s + Number(u.cost), 0);
-  const periodExpenses = expenses.filter((e) => inRange(e.date, currentRange));
-  const periodExpensesTotal = periodExpenses.reduce((s, e) => s + Number(e.amount), 0);
+  const periodUtilities = utilities.filter((u) => invoiceInRange(u.billingPeriodEnd, currentRange));
+  const periodUtilitiesTotal = moneySum(periodUtilities.map(u => u.cost));
+  const periodExpenses = expenses.filter((e) => invoiceInRange(e.date, currentRange));
+  const periodExpensesTotal = moneySum(periodExpenses.map(e => e.amount));
   const periodChangerCash = sumInRange(changerLogs, currentRange);
 
   return (
@@ -276,6 +237,7 @@ export default function ReportsPage() {
       ]} />
 
       <div className="p-6 space-y-6">
+        {loadError && <p role="alert" className="text-red-600">{loadError}</p>}
         {/* ── Period selector ──────────────────────────────────────────── */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex rounded-lg border border-gray-200 p-1 bg-gray-50">
@@ -358,7 +320,7 @@ export default function ReportsPage() {
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
                 <RefreshCw className="h-4 w-4 text-blue-600" />
-                Turns Per Day
+                Estimated Turns Per Day
                 <span className="ml-1 text-xs font-normal text-gray-400">
                   {turns.month} · {turns.measured.washerCount > 0 ? "measured + estimated" : "estimated"}
                 </span>
@@ -404,7 +366,7 @@ export default function ReportsPage() {
                       {turns.estimated.washerCount > 0 && (
                         <>
                           <div className="flex justify-between gap-4">
-                            <dt className="text-gray-500">Cash-only washer revenue ({turns.estimated.washerCount})</dt>
+                            <dt className="text-gray-500">Recorded washer revenue ({turns.estimated.washerCount})</dt>
                             <dd className="tabular-nums">{formatCurrency(turns.estimated.washerRevenue)}</dd>
                           </div>
                           <div className="flex justify-between gap-4">
@@ -421,8 +383,8 @@ export default function ReportsPage() {
                       )}
                       <div className="flex justify-between gap-4 border-t pt-1">
                         <dt className="text-gray-500">
-                          ÷ {turns.totalWasherCount} washers × {turns.days} day
-                          {turns.days === 1 ? "" : "s"}
+                          ÷ ({turns.totalWasherCount} washers × {turns.days} day
+                          {turns.days === 1 ? "" : "s"})
                           {turns.partialMonth && " so far"}
                         </dt>
                         <dd className="tabular-nums font-semibold">{turns.turnsPerDay.toFixed(2)}</dd>
@@ -432,8 +394,7 @@ export default function ReportsPage() {
                     {turns.estimated.unattributedRevenue > 0 && (
                       <p className="mt-3 text-xs text-amber-700 bg-amber-50 rounded-md px-3 py-2">
                         {formatCurrency(turns.estimated.unattributedRevenue)} of this month&apos;s revenue is not
-                        marked as washers or dryers, so it is left out. Tag collections on the Revenue page to
-                        sharpen this.
+                        allocated to a machine type and is excluded from estimated turns. FasCard settlements combine washer and dryer receipts.
                       </p>
                     )}
                     {turns.estimated.washerCount > 0 && turns.estimated.pricedWashers < turns.estimated.washerCount && (
@@ -444,7 +405,7 @@ export default function ReportsPage() {
                       </p>
                     )}
                     <p className="mt-2 text-xs text-gray-400">
-                      Turns are estimated from recorded washer revenue divided by the average cycle price. Unattributed card revenue is excluded.
+                      Turns use recorded washer revenue and the average configured cycle price. Collection timing, missing machine attribution, cycle mix, and current machine counts affect this estimate.
                     </p>
                   </div>
                 </div>
@@ -459,7 +420,7 @@ export default function ReportsPage() {
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
                 <DollarSign className="h-4 w-4 text-blue-600" />
-                Cost Per Load
+                Estimated Fixed and Utility Cost Per Load
                 <span className="ml-1 text-xs font-normal text-gray-400">
                   {monthLabel(costPerLoad.costMonth)} costs ÷ {monthLabel(costPerLoad.turnsMonth)} pace
                 </span>
@@ -472,7 +433,7 @@ export default function ReportsPage() {
                 <div className="grid gap-6 lg:grid-cols-3">
                   <div>
                     <p className="text-4xl font-bold tabular-nums">{formatCurrency(costPerLoad.costPerLoad)}</p>
-                    <p className="mt-1 text-sm font-medium text-gray-500">per projected load, {monthLabel(costPerLoad.turnsMonth)}</p>
+                    <p className="mt-1 text-sm font-medium text-gray-500">per projected washer load, {monthLabel(costPerLoad.turnsMonth)}</p>
                   </div>
 
                   <div className="lg:col-span-2">
@@ -528,7 +489,7 @@ export default function ReportsPage() {
             <CardContent>
               {(["ELECTRIC", "WATER", "GAS", "SEWER"] as const).map((type) => {
                 const typeBills = periodUtilities.filter((u) => u.type === type);
-                const total = typeBills.reduce((s, b) => s + Number(b.cost), 0);
+                const total = moneySum(typeBills.map(b => b.cost));
                 if (!total) return null;
                 const pct = periodUtilitiesTotal > 0 ? ((total / periodUtilitiesTotal) * 100).toFixed(0) : "0";
                 return (

@@ -1,3 +1,6 @@
+import type { RevenueExportEntry } from "@/lib/revenue-export";
+import { serviceReceipts } from "@/lib/service-receipts";
+import { moneySum } from "@/lib/money";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -57,7 +60,7 @@ export async function GET(req: NextRequest) {
         }
       : {};
 
-  const [entries, deposits, changerLogs] = await Promise.all([
+  const [entries, deposits, changerLogs, services] = await Promise.all([
     prisma.revenueEntry.findMany({
       where: dateFilter,
       orderBy: { date: "asc" },
@@ -65,9 +68,10 @@ export async function GET(req: NextRequest) {
     }),
     prisma.cardDeposit.findMany({ where: { postedDate: { not: null, ...dateFilter.date } } }),
     prisma.coinChangerLog.findMany({ where: dateFilter, orderBy: { date: "asc" } }),
+    serviceReceipts(dateFilter.date),
   ]);
 
-  const receipts = entries.filter(e => !reportPeriodFromId(e.id)).map((e) => ({
+  const receipts: RevenueExportEntry[] = entries.filter(e => !reportPeriodFromId(e.id)).map((e) => ({
       date: e.date.toISOString(),
       amount: Number(e.amount),
       source: e.source,
@@ -79,9 +83,10 @@ export async function GET(req: NextRequest) {
   for (const d of deposits) {
     if (d.postedDate) receipts.push({ date: d.postedDate.toISOString(), amount: Number(d.amount), source: "CARD", machineLabel: null, collectedBy: null, notes: ["FasCard deposit", d.reference, d.notes].filter(Boolean).join(" · "), collectionId: null });
   }
+  for (const p of services) receipts.push({ date: p.date, amount: Number(p.amount), source: p.source, machineLabel: null, collectedBy: p.collectedBy, notes: p.notes, collectionId: null });
   receipts.sort((a, b) => a.date.localeCompare(b.date));
-  const revenueTotal = receipts.reduce((sum, e) => sum + Number(e.amount), 0);
-  const changerTotal = changerLogs.reduce((sum, c) => sum + Number(c.amount), 0);
+  const revenueTotal = moneySum(receipts.map(e => e.amount));
+  const changerTotal = moneySum(changerLogs.map(c => Number(c.amount)));
 
   return NextResponse.json({
     range: { from: fromLabel, to: toLabel },

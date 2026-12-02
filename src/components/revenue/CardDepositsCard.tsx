@@ -50,9 +50,9 @@ export function CardDepositsCard({ isOwner, coinTotal, ledger, onLoad, selected,
     <CardHeader><CardTitle>FasCard Bank Deposits</CardTitle><p className="text-sm text-gray-500">Actual card receipts, separate from machine-start reports and quarter collections. Record separately invoiced fees under Expenses.</p></CardHeader>
     <CardContent className="space-y-4">
       {ledger && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>Posted <strong className="block text-xl">{formatCurrency(ledger.postedTotal)}</strong></div>
-        <div>Pending <strong className="block text-xl">{formatCurrency(ledger.pendingTotal)}</strong></div>
-        <div>Coin + posted card collections <strong className="block text-xl">{formatCurrency(coinTotal + ledger.postedTotal)}</strong></div>
+        <div>Posted <strong className="block text-xl text-green-600">{formatCurrency(ledger.postedTotal)}</strong></div>
+        <div>Pending <strong className="block text-xl text-green-600">{formatCurrency(ledger.pendingTotal)}</strong></div>
+        <div>Coin + posted card collections <strong className="block text-xl text-green-600">{formatCurrency(coinTotal + ledger.postedTotal)}</strong></div>
       </div>}
       {isOwner && <form onSubmit={save} className="flex flex-wrap items-end gap-3">
         <div><Label htmlFor="card-date">{pending ? "Observed date" : "Posted date"}</Label><Input id="card-date" type="date" required value={date} onChange={e => setDate(e.target.value)} /></div>

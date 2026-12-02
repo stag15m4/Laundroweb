@@ -34,7 +34,7 @@ test(
 
     try {
       await t.test("first run catches up every occurrence through now", async () => {
-        await generateDueRecurringExpenses(mar1);
+        await generateDueRecurringExpenses(new Date(mar1.getTime() + 12 * 3600000));
         const rows = await prisma.expense.findMany({
           where: { recurringExpenseId: template.id },
           orderBy: { date: "asc" },
@@ -46,13 +46,13 @@ test(
       });
 
       await t.test("calling again with the same `now` does not duplicate the last occurrence", async () => {
-        await generateDueRecurringExpenses(mar1);
+        await generateDueRecurringExpenses(new Date(mar1.getTime() + 12 * 3600000));
         const rows = await prisma.expense.findMany({ where: { recurringExpenseId: template.id } });
         assert.equal(rows.length, 3, "a repeat call at the same instant must not add a 4th row");
       });
 
       await t.test("a later call only adds the occurrence that has newly come due", async () => {
-        await generateDueRecurringExpenses(apr1);
+        await generateDueRecurringExpenses(new Date(apr1.getTime() + 12 * 3600000));
         const rows = await prisma.expense.findMany({
           where: { recurringExpenseId: template.id },
           orderBy: { date: "asc" },

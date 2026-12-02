@@ -1,3 +1,4 @@
+import { invoiceFilter } from "@/lib/invoice-dates";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma, UtilityType } from "@prisma/client";
 import { verifyAlfredToken, alfredUnauthorized } from "@/lib/alfred-auth";
@@ -29,10 +30,10 @@ export async function GET(req: NextRequest) {
 
   const bills = await prisma.utilityBill.findMany({
     where: {
-      ...(range ? { billingPeriodStart: range } : {}),
+      ...invoiceFilter("billingPeriodEnd", range),
       ...(type && Object.values(UtilityType).includes(type) ? { type } : {}),
     },
-    orderBy: { billingPeriodStart: "desc" },
+    orderBy: { billingPeriodEnd: "desc" },
   });
 
   return NextResponse.json(

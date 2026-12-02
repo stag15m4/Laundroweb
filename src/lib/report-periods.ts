@@ -1,3 +1,5 @@
+import { invoiceDay } from "./invoice-dates";
+import { businessDay } from "./business-calendar";
 import {
   startOfDay,
   startOfWeek,
@@ -153,8 +155,8 @@ export function getChartBuckets(type: PeriodType, anchor: Date): Bucket[] {
 }
 
 export function inRange(date: Date | string, range: DateRange): boolean {
-  const d = typeof date === "string" ? new Date(date) : date;
-  return d >= range.start && d < range.end;
+  const day = businessDay(date);
+  return day >= format(range.start, "yyyy-MM-dd") && day < format(range.end, "yyyy-MM-dd");
 }
 
 /** A short label for an arbitrary custom comparison range, e.g. for the
@@ -165,4 +167,9 @@ export function formatRangeLabel(range: DateRange): string {
     return `${format(range.start, "MMM d")} – ${format(end, "MMM d, yyyy")}`;
   }
   return `${format(range.start, "MMM d, yyyy")} – ${format(end, "MMM d, yyyy")}`;
+}
+
+export function invoiceInRange(date: Date | string, range: DateRange) {
+  const day = invoiceDay(date);
+  return day >= format(range.start, "yyyy-MM-dd") && day < format(range.end, "yyyy-MM-dd");
 }

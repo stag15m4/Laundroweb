@@ -1,3 +1,5 @@
+import { businessDay } from "./business-calendar";
+import { invoiceDay } from "./invoice-dates";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { stepForward } from "@/lib/recurring-frequency";
@@ -37,12 +39,12 @@ export async function generateDueRecurringExpenses(now: Date = new Date()): Prom
           // occurrence on every subsequent call, since a past date is always
           // <= now. The next undelivered occurrence is one step past it.
           let due = current.lastGeneratedDate
-            ? stepForward(current.lastGeneratedDate, current.frequency)
+            ? stepForward(current.lastGeneratedDate, current.frequency, current.startDate)
             : current.startDate;
           let cursor = current.lastGeneratedDate;
           let count = 0;
 
-          while (due.getTime() <= now.getTime() && count < MAX_CATCH_UP) {
+          while (invoiceDay(due) <= businessDay(now) && count < MAX_CATCH_UP) {
             await tx.expense.create({
               data: {
                 date: due,
@@ -55,7 +57,7 @@ export async function generateDueRecurringExpenses(now: Date = new Date()): Prom
               },
             });
             cursor = due;
-            due = stepForward(due, current.frequency);
+            due = stepForward(due, current.frequency, current.startDate);
             count++;
           }
 

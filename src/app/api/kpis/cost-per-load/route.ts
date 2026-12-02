@@ -1,4 +1,8 @@
-import { NextResponse } from "next/server";
+import { moneySum } from "@/lib/money";
+import { invoiceRangeWhere } from "@/lib/invoice-dates";
+import { businessDay, businessMonthRange } from "@/lib/business-calendar";
+import { generateDueRecurringExpenses } from "@/lib/recurringExpenses";
+import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -29,19 +33,22 @@ import { computeTurns } from "@/lib/turns";
  *    cost -- projecting the full month's turns at the current pace is what
  *    makes the number comparable on day 3 and on day 28 alike.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const now = new Date();
-  const costMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-  const costMonthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const costMonth = `${costMonthStart.getUTCFullYear()}-${String(costMonthStart.getUTCMonth() + 1).padStart(2, "0")}`;
+  await generateDueRecurringExpenses();
+  const selected = req.nextUrl.searchParams.get("month");
+  if (selected && !/^\d{4}-(0[1-9]|1[0-2])$/.test(selected)) return NextResponse.json({ error: "Invalid month" }, { status: 400 });
+  const [year, month] = (selected ?? businessDay().slice(0, 7)).split("-").map(Number);
+  const previousMonth = new Date(Date.UTC(year, month - 2, 15, 12));
+  const { gte: costMonthStart, lt: costMonthEnd } = businessMonthRange(previousMonth);
+  const costMonth = businessDay(previousMonth).slice(0, 7);
 
   const [turns, fixedExpenses, utilityBills] = await Promise.all([
-    computeTurns(null),
+    computeTurns(selected),
     prisma.expense.findMany({
-      where: { recurringExpenseId: { not: null }, date: { gte: costMonthStart, lt: costMonthEnd } },
+      where: { recurringExpenseId: { not: null }, ...invoiceRangeWhere("date", costMonthStart, costMonthEnd) },
       select: { amount: true },
     }),
     // Billing periods rarely line up with calendar months, so -- matching
@@ -49,18 +56,18 @@ export async function GET() {
     // uses -- a bill counts toward whichever month its billingPeriodEnd
     // falls in, with no day-by-day proration.
     prisma.utilityBill.findMany({
-      where: { billingPeriodEnd: { gte: costMonthStart, lt: costMonthEnd } },
+      where: invoiceRangeWhere("billingPeriodEnd", costMonthStart, costMonthEnd),
       select: { type: true, cost: true },
     }),
   ]);
 
-  const fixedCost = fixedExpenses.reduce((s, e) => s + Number(e.amount), 0);
-  const utilityCost = utilityBills.reduce((s, u) => s + Number(u.cost), 0);
-  const totalCost = fixedCost + utilityCost;
+  const fixedCost = moneySum(fixedExpenses.map(e => Number(e.amount)));
+  const utilityCost = moneySum(utilityBills.map(u => Number(u.cost)));
+  const totalCost = moneySum([fixedCost, utilityCost]);
 
   const utilitiesByType = Object.entries(
     utilityBills.reduce((acc, u) => {
-      acc[u.type] = (acc[u.type] ?? 0) + Number(u.cost);
+      acc[u.type] = moneySum([acc[u.type] ?? 0, Number(u.cost)]);
       return acc;
     }, {} as Record<string, number>)
   ).map(([type, cost]) => ({ type, cost }));

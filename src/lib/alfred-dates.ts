@@ -1,3 +1,5 @@
+import { businessDayStart, nextBusinessDay } from "./business-calendar";
+import { isBusinessDate } from "./fascardReportPeriods";
 import { NextResponse } from "next/server";
 import { alfredError } from "@/lib/alfred-write";
 
@@ -28,15 +30,17 @@ export function alfredDateRange(
 
   const range: AlfredDateRange = {};
   if (from) {
-    const d = new Date(from);
+    if (BARE_DATE.test(from) && !isBusinessDate(from)) return null;
+    const d = BARE_DATE.test(from) ? businessDayStart(from) : new Date(from);
     if (Number.isNaN(d.getTime())) return null;
     range.gte = d;
   }
   if (to) {
+    if (BARE_DATE.test(to) && !isBusinessDate(to)) return null;
     const d = new Date(to);
     if (Number.isNaN(d.getTime())) return null;
     if (BARE_DATE.test(to)) {
-      range.lt = new Date(d.getTime() + 24 * 60 * 60 * 1000);
+      range.lt = businessDayStart(nextBusinessDay(to));
     } else {
       range.lte = d;
     }

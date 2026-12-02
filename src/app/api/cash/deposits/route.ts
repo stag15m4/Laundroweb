@@ -1,3 +1,4 @@
+import { moneySum } from "@/lib/money";
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { Prisma } from "@prisma/client";
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
   if (!body) return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
 
   const amount = Number(body.amount);
-  if (!Number.isFinite(amount) || amount <= 0) {
+  if (!Number.isFinite(amount) || amount <= 0 || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) {
     return NextResponse.json({ error: "amount must be a positive number" }, { status: 400 });
   }
   const date = body.date ? new Date(body.date) : new Date();
@@ -51,15 +52,16 @@ export async function POST(req: NextRequest) {
     // overdraft check, and together spend more cash than was ever on hand.
     const deposit = await prisma.$transaction(
       async (tx) => {
-        const [vending, changer, deposits] = await Promise.all([
+        const [vending, changer, deposits, services] = await Promise.all([
           tx.revenueEntry.aggregate({ where: { source: "VENDING" }, _sum: { amount: true } }),
           tx.coinChangerLog.aggregate({ _sum: { amount: true } }),
           tx.cashDeposit.aggregate({ _sum: { amount: true } }),
+          tx.wdfPayment.aggregate({ where: { method: "CASH", voidedAt: null }, _sum: { amountCents: true } }),
         ]);
         const cashOnHand =
-          Number(vending._sum.amount ?? 0) + Number(changer._sum.amount ?? 0) - Number(deposits._sum.amount ?? 0);
+          moneySum([(services._sum.amountCents ?? 0) / 100, Number(vending._sum.amount ?? 0), Number(changer._sum.amount ?? 0), -Number(deposits._sum.amount ?? 0)]);
 
-        if (amount > cashOnHand + 0.01) {
+        if (amount > cashOnHand) {
           throw new OverdraftError(cashOnHand);
         }
 

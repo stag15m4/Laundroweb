@@ -67,6 +67,7 @@ export async function POST(req: NextRequest) {
   }
 
   const machineIds = machineInputs.map((m) => m.machineId).filter((id): id is string => typeof id === "string");
+  if (new Set(machineIds).size !== machineIds.length) return NextResponse.json({ error: "Each vending machine can appear only once per collection." }, { status: 400 });
   const machines = await prisma.machine.findMany({
     where: { id: { in: machineIds }, type: "VENDING" },
     select: { id: true, name: true },

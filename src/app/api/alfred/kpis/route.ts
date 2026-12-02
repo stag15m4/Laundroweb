@@ -1,18 +1,15 @@
+import { invoiceRangeWhere } from "@/lib/invoice-dates";
+import { serviceReceipts } from "@/lib/service-receipts";
+import { businessDay, businessMonthRange } from "@/lib/business-calendar";
+import { moneySum } from "@/lib/money";
+import { generateDueRecurringExpenses } from "@/lib/recurringExpenses";
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAlfredToken, alfredUnauthorized } from "@/lib/alfred-auth";
 import { prisma } from "@/lib/prisma";
 
 function parseMonthRange(month: string | null) {
-  if (month && /^\d{4}-\d{2}$/.test(month)) {
-    const start = new Date(`${month}-01T00:00:00.000Z`);
-    const end = new Date(start);
-    end.setUTCMonth(end.getUTCMonth() + 1);
-    return { start, end, label: month };
-  }
-  const now = new Date();
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  const label = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const label = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : businessDay().slice(0, 7);
+  const { gte: start, lt: end } = businessMonthRange(new Date(label + "-15T12:00:00Z"));
   return { start, end, label };
 }
 
@@ -21,38 +18,42 @@ export async function GET(req: NextRequest) {
 
   const { start, end, label } = parseMonthRange(req.nextUrl.searchParams.get("month"));
 
+  await generateDueRecurringExpenses();
+  const revenueWhere = { date: { gte: start, lt: end }, NOT: [{ id: { startsWith: "fascard-daily-" } }, { id: { startsWith: "fascard-period-" } }] };
   const [
-    revTotal, revBySource,
+    cards, services, revTotal, revBySource,
     utilTotal, utilByType,
     expTotal, expByCategory,
     maintTotal, maintCount,
     machineStatuses,
   ] = await Promise.all([
+    prisma.cardDeposit.aggregate({ where: { postedDate: { gte: start, lt: end } }, _sum: { amount: true } }),
+    serviceReceipts({ gte: start, lt: end }),
     prisma.revenueEntry.aggregate({
-      where: { date: { gte: start, lt: end } },
+      where: revenueWhere,
       _sum: { amount: true },
     }),
     prisma.revenueEntry.groupBy({
       by: ["source"],
-      where: { date: { gte: start, lt: end } },
+      where: revenueWhere,
       _sum: { amount: true },
     }),
     prisma.utilityBill.aggregate({
-      where: { billingPeriodStart: { gte: start, lt: end } },
+      where: invoiceRangeWhere("billingPeriodEnd", start, end),
       _sum: { cost: true },
     }),
     prisma.utilityBill.groupBy({
       by: ["type"],
-      where: { billingPeriodStart: { gte: start, lt: end } },
+      where: invoiceRangeWhere("billingPeriodEnd", start, end),
       _sum: { cost: true },
     }),
     prisma.expense.aggregate({
-      where: { date: { gte: start, lt: end } },
+      where: invoiceRangeWhere("date", start, end),
       _sum: { amount: true },
     }),
     prisma.expense.groupBy({
       by: ["category"],
-      where: { date: { gte: start, lt: end } },
+      where: invoiceRangeWhere("date", start, end),
       _sum: { amount: true },
     }),
     prisma.maintenanceLog.aggregate({
@@ -63,7 +64,10 @@ export async function GET(req: NextRequest) {
     prisma.machine.groupBy({ by: ["status"], _count: { id: true } }),
   ]);
 
-  const revenue = Number(revTotal._sum.amount ?? 0);
+  const revenue = moneySum([Number(revTotal._sum.amount ?? 0), Number(cards._sum.amount ?? 0), ...services.map(p => p.amount)]);
+  const bySource = Object.fromEntries(revBySource.map(r => [r.source, Number(r._sum.amount ?? 0)]));
+  bySource.CARD = moneySum([bySource.CARD ?? 0, Number(cards._sum.amount ?? 0)]);
+  for (const source of ["WDF", "LINEN"]) bySource[source] = moneySum(services.filter(p => p.source === source).map(p => p.amount));
   const utilities = Number(utilTotal._sum.cost ?? 0);
   const expenses = Number(expTotal._sum.amount ?? 0);
   const maintenance = Number(maintTotal._sum.cost ?? 0);
@@ -72,9 +76,7 @@ export async function GET(req: NextRequest) {
     month: label,
     revenue: {
       total: revenue,
-      bySource: Object.fromEntries(
-        revBySource.map(r => [r.source, Number(r._sum.amount ?? 0)])
-      ),
+      bySource,
     },
     utilities: {
       total: utilities,
@@ -89,7 +91,7 @@ export async function GET(req: NextRequest) {
       ),
     },
     maintenance: { total: maintenance, count: maintCount },
-    netIncome: revenue - utilities - expenses - maintenance,
+    netIncome: moneySum([revenue, -utilities, -expenses]),
     machines: Object.fromEntries(machineStatuses.map(s => [s.status, s._count.id])),
   });
 }

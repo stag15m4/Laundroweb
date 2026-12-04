@@ -10,7 +10,25 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { DollarSign, WashingMachine, AlertTriangle, Zap, TrendingUp, Wrench, ShoppingBag } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { businessMonthRange, businessZone } from "@/lib/business-calendar";
+import { businessMonthRange, businessZone, revenueAverageRange, businessDayStart, type RevenueAveragePeriod } from "@/lib/business-calendar";
+import { DailyRevenueCard, type DailyRevenueAverages } from "@/components/revenue/DailyRevenueCard";
+
+async function getDailyRevenueAverages(now: Date): Promise<DailyRevenueAverages> {
+  const setting = await prisma.setting.findUnique({ where: { key: "business.openDate" } });
+  const opened = setting && /^\d{4}-\d{2}-\d{2}$/.test(setting.value) ? businessDayStart(setting.value) : null;
+  const periods: RevenueAveragePeriod[] = ["week", "month", "quarter", "year"];
+  const entries = await Promise.all(periods.map(async period => {
+    const { range, days } = revenueAverageRange(period, now, opened);
+    if (!days) return [period, { total: 0, days }] as const;
+    const [revenue, cards, services] = await Promise.all([
+      prisma.revenueEntry.aggregate({ where: { date: range, NOT: [{ id: { startsWith: "fascard-daily-" } }, { id: { startsWith: "fascard-period-" } }] }, _sum: { amount: true } }),
+      prisma.cardDeposit.aggregate({ where: { postedDate: range }, _sum: { amount: true } }),
+      prisma.wdfPayment.aggregate({ where: { voidedAt: null, createdAt: range }, _sum: { amountCents: true } }),
+    ]);
+    return [period, { total: moneySum([Number(revenue._sum.amount ?? 0), Number(cards._sum.amount ?? 0), (services._sum.amountCents ?? 0) / 100]), days }] as const;
+  }));
+  return Object.fromEntries(entries) as DailyRevenueAverages;
+}
 
 async function getDashboardData(now: Date) {
   const range = businessMonthRange(now);
@@ -98,8 +116,8 @@ function StatCard({
 export default async function DashboardPage() {
   const session = await getServerSession(authOptions);
   const now = new Date();
-  const data = await getDashboardData(now);
   const isOwner = (session?.user as { role?: string })?.role === "OWNER";
+  const [data, averages] = await Promise.all([getDashboardData(now), isOwner ? getDailyRevenueAverages(now) : null]);
 
   return (
     <div>
@@ -116,13 +134,14 @@ export default async function DashboardPage() {
         <PhoneDashboardNotice />
         {isOwner && <TrafficActivityMeter />}
         {isOwner && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             <StatCard
               title="Revenue This Month"
               value={formatCurrency(data.monthRevenue)}
               icon={DollarSign}
               accent="green"
             />
+            {averages && <DailyRevenueCard averages={averages} />}
             <StatCard
               title="Active Machines"
               value={`${data.machineCount - data.outOfOrderCount} / ${data.machineCount}`}

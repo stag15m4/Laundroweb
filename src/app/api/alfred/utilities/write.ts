@@ -191,17 +191,7 @@ export async function validateUtilityBill(body: Record<string, unknown>): Promis
 
 /** Performs the write described by a confirmed proposal. */
 export async function writeUtilityBill(payload: UtilityBillPayload, tx: Prisma.TransactionClient = prisma) {
-  const existing = await tx.utilityBill.findFirst({
-    where: {
-      type: payload.type as UtilityType,
-      billingPeriodStart: new Date(payload.billingPeriodStart),
-      billingPeriodEnd: new Date(payload.billingPeriodEnd),
-      ...(payload.accountNumber ? { OR: [{ accountNumber: payload.accountNumber }, { accountNumber: null }] } : {}),
-      ...(payload.provider ? { AND: [{ OR: [{ provider: { equals: payload.provider, mode: "insensitive" } }, { provider: null }] }] } : {}),
-    },
-    select: { id: true, cost: true },
-  });
-  if (existing) throw new AlfredWriteConflict("duplicate_utility_bill", "A bill for this utility and billing period already exists. Review the existing record before recording a correction.");
+  await assertUtilityBillAvailable(payload, tx);
   return tx.utilityBill.create({
     data: {
       type: payload.type as UtilityType,
@@ -216,4 +206,18 @@ export async function writeUtilityBill(payload: UtilityBillPayload, tx: Prisma.T
       notes: payload.notes,
     },
   });
+}
+
+export async function assertUtilityBillAvailable(payload: UtilityBillPayload, tx: Prisma.TransactionClient = prisma) {
+  const existing = await tx.utilityBill.findFirst({
+    where: {
+      type: payload.type as UtilityType,
+      billingPeriodStart: new Date(payload.billingPeriodStart),
+      billingPeriodEnd: new Date(payload.billingPeriodEnd),
+      ...(payload.accountNumber ? { OR: [{ accountNumber: payload.accountNumber }, { accountNumber: null }] } : {}),
+      ...(payload.provider ? { AND: [{ OR: [{ provider: { equals: payload.provider, mode: "insensitive" } }, { provider: null }] }] } : {}),
+    },
+    select: { id: true, cost: true },
+  });
+  if (existing) throw new AlfredWriteConflict("duplicate_utility_bill", "A bill for this utility and billing period already exists. Review the existing record before recording a correction.");
 }

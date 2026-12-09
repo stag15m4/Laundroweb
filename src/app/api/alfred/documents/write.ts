@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { alfredError } from "@/lib/alfred-write";
@@ -97,9 +98,9 @@ export async function validateDocumentUpload(body: Record<string, unknown>): Pro
 }
 
 /** Performs the write described by a confirmed proposal. */
-export async function writeDocumentUpload(payload: DocumentUploadPayload) {
+export async function writeDocumentUpload(payload: DocumentUploadPayload, tx: Prisma.TransactionClient = prisma) {
   const buffer = Buffer.from(payload.fileBase64, "base64");
-  return prisma.document.create({
+  return tx.document.create({
     data: {
       name: payload.name,
       category: payload.category,

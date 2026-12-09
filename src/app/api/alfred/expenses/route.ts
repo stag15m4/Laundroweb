@@ -59,16 +59,18 @@ export async function POST(req: NextRequest) {
   }
 
   // ── Confirm ─────────────────────────────────────────────────────────────
-  if (body.confirmationToken !== undefined) {
-    const claim = await consumeProposal(RESOURCE, body.confirmationToken);
-    if (!claim.ok) return claim.response;
-
-    const expense = await writeExpense(claim.payload as ExpensePayload);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return alfredError(400, "invalid_json", "Send a JSON object.");
+  try {
+  if ("confirmationToken" in body) {
+    return confirmWrite(RESOURCE, body, async (payload, tx, summary) => {
+    const expense = await writeExpense(payload as ExpensePayload, tx);
     return NextResponse.json({
       status: "confirmed",
-      summary: claim.summary,
+      message: summary,
+      summary,
       expenseId: expense.id,
       record: { ...expense, amount: Number(expense.amount) },
+    });
     });
   }
 
@@ -84,10 +86,12 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({
     status: "proposed",
+    message: validated.summary,
     summary: validated.summary,
     confirmationToken,
     expiresAt: expiresAt.toISOString(),
     expiresInSeconds: PROPOSAL_TTL_SECONDS,
     details: validated.payload,
   });
+  } catch (error) { return writeFailure(error); }
 }

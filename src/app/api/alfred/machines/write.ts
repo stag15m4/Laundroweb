@@ -1,7 +1,8 @@
+import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { MachineStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { alfredError, resolveMachine } from "@/lib/alfred-write";
+import { alfredError, resolveMachine, AlfredWriteConflict } from "@/lib/alfred-write";
 
 const STATUSES = Object.values(MachineStatus) as string[];
 
@@ -93,27 +94,12 @@ export async function validateStatusChange(body: Record<string, unknown>): Promi
   };
 }
 
-export async function writeStatusChange(payload: StatusPayload) {
-  // Status and note land together, so a machine is never marked down with its
-  // explanation missing.
-  const [machine] = await prisma.$transaction([
-    prisma.machine.update({
-      where: { id: payload.machineId },
-      data: { status: payload.status as MachineStatus },
-      select: { id: true, name: true, type: true, status: true },
-    }),
-    ...(payload.note
-      ? [
-          prisma.note.create({
-            data: {
-              content: payload.note,
-              category: "maintenance",
-              machineId: payload.machineId,
-            },
-          }),
-        ]
-      : []),
-  ]);
-
-  return machine;
+export async function writeStatusChange(payload: StatusPayload, tx: Prisma.TransactionClient) {
+  const changed = await tx.machine.updateMany({
+    where: { id: payload.machineId, status: payload.fromStatus as MachineStatus },
+    data: { status: payload.status as MachineStatus },
+  });
+  if (changed.count !== 1) throw new AlfredWriteConflict("stale_status", "Machine status changed since approval. Check and propose again.");
+  if (payload.note) await tx.note.create({ data: { content: payload.note, category: "maintenance", machineId: payload.machineId } });
+  return tx.machine.findUniqueOrThrow({ where: { id: payload.machineId }, select: { id: true, name: true, type: true, status: true } });
 }

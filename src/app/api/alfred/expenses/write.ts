@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { alfredError } from "@/lib/alfred-write";
 import { parseAlfredDate } from "@/lib/alfred-dates";
@@ -94,8 +95,8 @@ export async function validateExpense(body: Record<string, unknown>): Promise<Va
 }
 
 /** Performs the write described by a confirmed proposal. */
-export async function writeExpense(payload: ExpensePayload) {
-  return prisma.expense.create({
+export async function writeExpense(payload: ExpensePayload, tx: Prisma.TransactionClient = prisma) {
+  return tx.expense.create({
     data: {
       date: new Date(payload.date),
       category: payload.category,

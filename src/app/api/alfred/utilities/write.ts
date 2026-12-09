@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { Prisma, UtilityType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { alfredError } from "@/lib/alfred-write";
+import { alfredError, AlfredWriteConflict } from "@/lib/alfred-write";
 import { parseAlfredDate } from "@/lib/alfred-dates";
 import { UTILITY_UNITS, normalizeUsageUnit } from "@/lib/utility-units";
 
@@ -142,7 +142,7 @@ export async function validateUtilityBill(body: Record<string, unknown>): Promis
   if (body.cost === undefined || body.cost === null || body.cost === "") {
     return {
       ok: false,
-      response: alfredError(400, "missing_cost", "No cost was supplied. Send the total amount due, in dollars."),
+      response: alfredError(400, "missing_cost", "No cost was supplied. Send the current charge for this utility type, excluding previous balances, payments and unrelated fees."),
     };
   }
   const cost = typeof body.cost === "number" ? body.cost : Number(body.cost);
@@ -166,7 +166,7 @@ export async function validateUtilityBill(body: Record<string, unknown>): Promis
   const article = /^[aeiou]/.test(typeLower) ? "an" : "a";
   const summary =
     `Log ${article} ${typeLower} bill${provider ? ` from ${provider}` : ""} for ${period}: ` +
-    `${usageAmount} ${usageUnit}, total ${money(cost)}` +
+    `${usageAmount} ${usageUnit}, current charge ${money(cost)}` +
     `${dueDate ? `, due ${dueDate.toISOString().slice(0, 10)}` : ""}` +
     `${accountNumber ? `, account ${accountNumber}` : ""}.` +
     `${notes ? ` Notes: ${notes}` : ""}`;
@@ -190,8 +190,19 @@ export async function validateUtilityBill(body: Record<string, unknown>): Promis
 }
 
 /** Performs the write described by a confirmed proposal. */
-export async function writeUtilityBill(payload: UtilityBillPayload) {
-  return prisma.utilityBill.create({
+export async function writeUtilityBill(payload: UtilityBillPayload, tx: Prisma.TransactionClient = prisma) {
+  const existing = await tx.utilityBill.findFirst({
+    where: {
+      type: payload.type as UtilityType,
+      billingPeriodStart: new Date(payload.billingPeriodStart),
+      billingPeriodEnd: new Date(payload.billingPeriodEnd),
+      ...(payload.accountNumber ? { OR: [{ accountNumber: payload.accountNumber }, { accountNumber: null }] } : {}),
+      ...(payload.provider ? { AND: [{ OR: [{ provider: { equals: payload.provider, mode: "insensitive" } }, { provider: null }] }] } : {}),
+    },
+    select: { id: true, cost: true },
+  });
+  if (existing) throw new AlfredWriteConflict("duplicate_utility_bill", "A bill for this utility and billing period already exists. Review the existing record before recording a correction.");
+  return tx.utilityBill.create({
     data: {
       type: payload.type as UtilityType,
       billingPeriodStart: new Date(payload.billingPeriodStart),

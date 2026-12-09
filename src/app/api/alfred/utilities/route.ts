@@ -9,7 +9,7 @@ import {
   createProposal,
   PROPOSAL_TTL_SECONDS,
 } from "@/lib/alfred-write";
-import { validateUtilityBill, writeUtilityBill, type UtilityBillPayload } from "./write";
+import { validateUtilityBill, assertUtilityBillAvailable, writeUtilityBill, type UtilityBillPayload } from "./write";
 import { alfredDateRange } from "@/lib/alfred-dates";
 import { prisma } from "@/lib/prisma";
 
@@ -81,6 +81,7 @@ export async function POST(req: NextRequest) {
   // ── Propose ─────────────────────────────────────────────────────────────
   const validated = await validateUtilityBill(body);
   if (!validated.ok) return validated.response;
+  await assertUtilityBillAvailable(validated.payload);
 
   const { confirmationToken, expiresAt } = await createProposal(
     RESOURCE,

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { verifyAlfredToken, alfredUnauthorized } from "@/lib/alfred-auth";
-import { alfredError, consumeProposal, createProposal, PROPOSAL_TTL_SECONDS } from "@/lib/alfred-write";
+import { alfredError, confirmWrite, writeFailure, createProposal, PROPOSAL_TTL_SECONDS } from "@/lib/alfred-write";
 import { validateDocumentUpload, writeDocumentUpload, type DocumentUploadPayload } from "./write";
 import { prisma } from "@/lib/prisma";
 

@@ -2,7 +2,7 @@ import { syncMaintenanceExpense } from "@/lib/maintenance-expense";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { alfredError, resolveMachine } from "@/lib/alfred-write";
+import { alfredError, resolveMachine, AlfredWriteConflict } from "@/lib/alfred-write";
 
 /** Statuses a maintenance log may carry. */
 const LOG_STATUSES = ["SCHEDULED", "IN_PROGRESS", "COMPLETED", "OVERDUE"] as const;
@@ -248,7 +248,7 @@ export async function validateMaintenance(body: Record<string, unknown>): Promis
 }
 
 /** Performs the write described by a confirmed proposal. */
-export async function writeMaintenance(payload: MaintenancePayload) {
+export async function writeMaintenance(payload: MaintenancePayload, tx: Prisma.TransactionClient) {
   const data = {
     machineId: payload.machineId,
     date: new Date(payload.date),
@@ -267,18 +267,17 @@ export async function writeMaintenance(payload: MaintenancePayload) {
 
   // One transaction: the log, its part usages and the stock decrements land
   // together or not at all, matching what the dashboard does.
-  return prisma.$transaction(async (tx) => {
     const created = await tx.maintenanceLog.create({ data });
     await syncMaintenanceExpense(tx, created);
     for (const part of payload.parts) {
       await tx.maintenancePartUsage.create({
         data: { maintenanceLogId: created.id, partId: part.partId, quantityUsed: part.quantityUsed },
       });
-      await tx.partInventory.update({
-        where: { id: part.partId },
+      const changed = await tx.partInventory.updateMany({
+        where: { id: part.partId, quantity: { gte: part.quantityUsed } },
         data: { quantity: { decrement: part.quantityUsed } },
       });
+      if (changed.count !== 1) throw new AlfredWriteConflict("insufficient_part_stock", `Insufficient stock for ${part.partName}. Check inventory and propose again.`);
     }
     return tx.maintenanceLog.findUniqueOrThrow({ where: { id: created.id }, include });
-  });
 }

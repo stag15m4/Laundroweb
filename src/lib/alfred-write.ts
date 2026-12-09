@@ -142,6 +142,33 @@ export async function consumeProposal(
   return { ok: true, payload: proposal.payload, summary: proposal.summary };
 }
 
+export class AlfredWriteConflict extends Error {
+  constructor(public code: string, message: string) { super(message); }
+}
+
+export function writeFailure(error: unknown) {
+  if (error instanceof AlfredWriteConflict) return alfredError(409, error.code, error.message);
+  if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034", "P2025"].includes(error.code))
+    return alfredError(409, "write_conflict", "The data changed concurrently. Check the records and propose again.");
+  return alfredError(500, "write_failed", "The write could not be completed. No changes were committed.");
+}
+
+export async function confirmWrite(
+  resource: string,
+  body: Record<string, unknown>,
+  write: (payload: unknown, tx: Prisma.TransactionClient, summary: string) => Promise<NextResponse>,
+) {
+  if (Object.keys(body).length !== 1)
+    return alfredError(400, "invalid_confirmation", "Send only confirmationToken to confirm.");
+  try {
+    return await prisma.$transaction(async tx => {
+      const claim = await consumeProposal(resource, body.confirmationToken, tx);
+      if (!claim.ok) return claim.response;
+      return write(claim.payload, tx, claim.summary);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });
+  } catch (error) { return writeFailure(error); }
+}
+
 // ── Machine lookup ─────────────────────────────────────────────────────────
 
 export type MachineMatch =

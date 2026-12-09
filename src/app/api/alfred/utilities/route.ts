@@ -4,11 +4,12 @@ import { Prisma, UtilityType } from "@prisma/client";
 import { verifyAlfredToken, alfredUnauthorized } from "@/lib/alfred-auth";
 import {
   alfredError,
-  consumeProposal,
+  confirmWrite,
+  writeFailure,
   createProposal,
   PROPOSAL_TTL_SECONDS,
 } from "@/lib/alfred-write";
-import { validateUtilityBill, writeUtilityBill, type UtilityBillPayload } from "./write";
+import { validateUtilityBill, assertUtilityBillAvailable, writeUtilityBill, type UtilityBillPayload } from "./write";
 import { alfredDateRange } from "@/lib/alfred-dates";
 import { prisma } from "@/lib/prisma";
 
@@ -62,22 +63,25 @@ export async function POST(req: NextRequest) {
   }
 
   // ── Confirm ─────────────────────────────────────────────────────────────
-  if (body.confirmationToken !== undefined) {
-    const claim = await consumeProposal(RESOURCE, body.confirmationToken);
-    if (!claim.ok) return claim.response;
-
-    const bill = await writeUtilityBill(claim.payload as UtilityBillPayload);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return alfredError(400, "invalid_json", "Send a JSON object.");
+  try {
+  if ("confirmationToken" in body) {
+    return confirmWrite(RESOURCE, body, async (payload, tx, summary) => {
+    const bill = await writeUtilityBill(payload as UtilityBillPayload, tx);
     return NextResponse.json({
       status: "confirmed",
-      summary: claim.summary,
+      message: summary,
+      summary,
       utilityBillId: bill.id,
       record: { ...bill, cost: Number(bill.cost), usageAmount: Number(bill.usageAmount) },
+    });
     });
   }
 
   // ── Propose ─────────────────────────────────────────────────────────────
   const validated = await validateUtilityBill(body);
   if (!validated.ok) return validated.response;
+  await assertUtilityBillAvailable(validated.payload);
 
   const { confirmationToken, expiresAt } = await createProposal(
     RESOURCE,
@@ -87,10 +91,12 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({
     status: "proposed",
+    message: validated.summary,
     summary: validated.summary,
     confirmationToken,
     expiresAt: expiresAt.toISOString(),
     expiresInSeconds: PROPOSAL_TTL_SECONDS,
     details: validated.payload,
   });
+  } catch (error) { return writeFailure(error); }
 }

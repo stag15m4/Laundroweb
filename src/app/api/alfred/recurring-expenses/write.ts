@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { RecurringFrequency } from "@prisma/client";
 import { alfredError } from "@/lib/alfred-write";
@@ -126,8 +127,8 @@ export async function validateRecurringExpense(body: Record<string, unknown>): P
 }
 
 /** Performs the write described by a confirmed proposal. */
-export async function writeRecurringExpense(payload: RecurringExpensePayload) {
-  return prisma.recurringExpense.create({
+export async function writeRecurringExpense(payload: RecurringExpensePayload, tx: Prisma.TransactionClient = prisma) {
+  return tx.recurringExpense.create({
     data: {
       category: payload.category,
       description: payload.description,

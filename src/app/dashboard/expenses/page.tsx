@@ -43,7 +43,7 @@ type RecurringExpense = {
 
 const categories = [
   "Supplies", "Repairs", "Labor", "Insurance", "Rent / Lease",
-  "Marketing", "Software", "Professional Services", "Refunds", "Vending Resupply", "Miscellaneous",
+  "Marketing", "Software", "Professional Services", "CC Fees", "Refunds", "Vending Resupply", "Miscellaneous",
 ];
 
 const FREQUENCY_LABELS: Record<Frequency, string> = {

@@ -1,6 +1,6 @@
 # FasCard bank deposits
 
-The revenue dashboard's separate bank-deposit ledger tracks actual merchant settlements. It is not included in the machine-start revenue ledger, cash on hand, or turns-per-day calculations. The combined collections card sums physical coin entries and posted bank deposits only. Use the existing Expenses workflow for separately billed card-processing fees; do not deduct estimated fees from deposits.
+The revenue dashboard's separate bank-deposit ledger tracks actual merchant settlements. It is not included in the machine-start revenue ledger, cash on hand, or turns-per-day calculations. The combined collections card sums physical coin entries and posted bank deposits only. Use Expenses → CC Fees for separately billed card-processing fees; do not deduct estimated fees from deposits.
 
 Alfred uses GET `/api/alfred/card-deposits?from=YYYY-MM-DD&to=YYYY-MM-DD` for individual deposits and posted/pending totals. POST to the same path proposes a batch of up to 100 deposits, then confirms with only `confirmationToken` after the human approves the exact summary. Example proposal:
 

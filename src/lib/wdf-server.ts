@@ -11,6 +11,8 @@ import { readLinen, writeLinen } from "@/lib/linen-server";
 
 import { readAgreements, writeAgreement } from "@/lib/agreement-server";
 import { ServiceLocation, locationSnapshot } from "@/lib/wdf-location";
+import { serviceTaxConfig } from "./service-tax-server";
+import { serviceTaxQuote, verifyTaxPreview, paymentTaxDelta, canVoidServicePayment } from "./service-tax";
 import { verifyLocation } from "@/lib/wdf-geocode-token";
 
 type Actor = { id: string; name: string; role: string };
@@ -72,7 +74,8 @@ export function assertWdfOrigin(req: NextRequest) {
 export async function read(req: NextRequest) {
   const user = await actor();
   const p = req.nextUrl.searchParams;
-  if (p.get("linen") === "1") return { ...await readLinen(p.get("customerId")), isOwner: user.role === "OWNER" };
+  const taxConfig = await serviceTaxConfig(prisma);
+  if (p.get("linen") === "1") return { ...await readLinen(p.get("customerId")), taxConfig, isOwner: user.role === "OWNER" };
   if (p.get("agreements") === "1") return { ...await readAgreements(p.get("customerId"), user), isOwner: user.role === "OWNER" };
   const orderId = p.get("orderId");
   if (orderId) {
@@ -112,7 +115,7 @@ export async function read(req: NextRequest) {
     prisma.wdfOrder.aggregate({ where, _sum: { totalCents: true, weightHundredths: true, laborMinutes: true }, _count: true }),
     prisma.wdfPayment.aggregate({ where: { order: where, voidedAt: null }, _sum: { amountCents: true } }),
   ]);
-  return { customers: customers.map(c => ({ ...c, ...effectivePricing(c) })), orders: orders.map(present), isOwner: user.role === "OWNER", summary: {
+  return { taxConfig, customers: customers.map(c => ({ ...c, ...effectivePricing(c) })), orders: orders.map(present), isOwner: user.role === "OWNER", summary: {
     orders: totals._count, totalCents: totals._sum.totalCents ?? 0,
     paidCents: payments._sum.amountCents ?? 0,
     balanceCents: (totals._sum.totalCents ?? 0) - (payments._sum.amountCents ?? 0),
@@ -215,15 +218,17 @@ export async function write(req: NextRequest) {
           if (body.customerVersion != null && customer.version !== integer(body.customerVersion, "Customer version"))
             throw new WdfError("Customer details changed. Reload before creating the order.", 409);
           const serviceLocation = locationSnapshot(fulfillment, customer.deliveryLocation as ServiceLocation | null)!;
+          const tax = serviceTaxQuote(result.totalCents, serviceLocation, (await serviceTaxConfig(tx)).active);
+          verifyTaxPreview(tax, body.expectedTaxCents);
           const order = await tx.wdfOrder.create({ data: {
             requestKey, requestDigest: digest, customerId, customerName: customer.name, customerPhone: customer.phone, customerEmail: customer.email,
             preferences: customer.preferences, ...pricing, pricingReason, weightHundredths,
             billingAddress: customer.billingAddress, fulfillment, serviceLocation: JSON.parse(JSON.stringify(serviceLocation)),
-            laundryCents: result.laundryCents, totalCents: result.totalCents,
+            laundryCents: result.laundryCents, totalCents: tax.totalCents, salesTaxCents: tax.salesTaxCents, taxRateBps: tax.taxRateBps,
             dueAt: date(body.dueAt, "Promised pickup"), notes: text(body.notes, "Order notes", 4000),
             createdById: user.id, createdByName: user.name,
             lines: { create: lines.map((line, i) => ({ ...line, totalCents: result.lineTotals[i] })) },
-            audits: { create: audit(user, "ORDER_CREATED", { ...pricing, pricingReason, totalCents: result.totalCents, weightHundredths }) },
+            audits: { create: audit(user, "ORDER_CREATED", { ...pricing, pricingReason, ...tax, weightHundredths }) },
           }, include: orderInclude });
           return { order: present(order) };
         }
@@ -263,12 +268,14 @@ export async function write(req: NextRequest) {
           if (kind === "PAYMENT" && amount > order.totalCents - paid) throw new WdfError("Payment exceeds the outstanding balance.", 409);
           if (kind === "REFUND" && amount > paid) throw new WdfError("Refund exceeds recorded payments.", 409);
           if (method === "CARD" && body.confirmed !== true) throw new WdfError("Confirm the bank app reports a successful transaction.");
+          const signedPayment = kind === "REFUND" ? -amount : amount;
+          const salesTaxCents = paymentTaxDelta(order.totalCents, order.salesTaxCents, paid, signedPayment);
           const payment = await tx.wdfPayment.create({ data: {
-            orderId: id, requestKey, requestDigest: digest, method, kind, amountCents: kind === "REFUND" ? -amount : amount,
+            orderId: id, requestKey, requestDigest: digest, method, kind, amountCents: signedPayment, salesTaxCents,
             reference, reason, recordedById: user.id, recordedByName: user.name,
           } });
           const updated = await tx.wdfOrder.update({ where: { id }, data: { version: { increment: 1 },
-            audits: { create: audit(user, kind === "REFUND" ? "REFUND_RECORDED" : "PAYMENT_RECORDED", { paymentId: payment.id, method, amountCents: payment.amountCents, reference, reason }) },
+            audits: { create: audit(user, kind === "REFUND" ? "REFUND_RECORDED" : "PAYMENT_RECORDED", { paymentId: payment.id, method, amountCents: payment.amountCents, salesTaxCents, reference, reason }) },
           }, include: orderInclude });
           return { order: present(updated) };
         }
@@ -281,6 +288,8 @@ export async function write(req: NextRequest) {
           if (order.status === "CANCELLED") throw new WdfError("Cancelled orders are read-only.", 409);
           const newPaid = paid - payment.amountCents;
           if (newPaid < 0 || newPaid > order.totalCents) throw new WdfError("Reverse related entries first to preserve the payment balance.", 409);
+          const collectedTax = order.payments.filter(p => !p.voidedAt).reduce((sum, p) => sum + p.salesTaxCents, 0);
+          if (!canVoidServicePayment(order.totalCents, order.salesTaxCents, paid, collectedTax, payment.amountCents, payment.salesTaxCents)) throw new WdfError("Reverse subsequent payments first to preserve the recorded tax allocation.", 409);
           const reason = text(body.reason, "Correction / returned check reason", 2000, true)!;
           await tx.wdfPayment.update({ where: { id: paymentId }, data: { voidedAt: new Date(), voidedById: user.id, voidReason: reason } });
           const updated = await tx.wdfOrder.update({ where: { id }, data: { version: { increment: 1 },

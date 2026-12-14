@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
         { id: { startsWith: "fascard-period-" } }, { id: { startsWith: "fascard-daily-" } },
       ] }, include: { machine: { select: { type: true } } }, orderBy: { date: "asc" } }),
       prisma.cardDeposit.findMany({ where: { OR: [{ postedDate: range }, { postedDate: null, observedDate: range }] } }),
-      prisma.wdfPayment.findMany({ where: { createdAt: range, voidedAt: null }, include: { order: { select: { number: true, fulfillment: true, serviceLocation: true } } }, orderBy: { createdAt: "asc" } }),
+      prisma.wdfPayment.findMany({ where: { createdAt: range, voidedAt: null }, include: { order: { select: { number: true, fulfillment: true, serviceLocation: true, taxRateBps: true } } }, orderBy: { createdAt: "asc" } }),
     ]);
     const data: TaxSources = { start, end, coin: 0, cardReports: 0, cardDeposits: 0, pendingCard: 0, vending: 0, other: 0, partialReports: [], services: [], entries: [] };
     for (const row of revenue) {
@@ -61,11 +61,13 @@ export async function GET(req: NextRequest) {
       const loc = p.order.serviceLocation;
       const county = p.order.fulfillment === "PICKUP" ? "Sampson County" :
         loc && typeof loc === "object" && !Array.isArray(loc) && loc.state === "NC" && typeof loc.county === "string" ? loc.county : "Unverified location";
-      const group = groups.get(county) ?? { county, amount: 0, wdf: 0, linen: 0 };
-      group.amount += p.amountCents;
-      group[p.order.fulfillment === "LINEN" ? "linen" : "wdf"] += p.amountCents;
+      const group = groups.get(county) ?? { county, amount: 0, wdf: 0, linen: 0, tax: 0, legacyGross: 0 };
+      const net = p.amountCents - p.salesTaxCents;
+      group.amount += net; group.tax += p.salesTaxCents;
+      if (p.order.taxRateBps === null) group.legacyGross += p.amountCents;
+      group[p.order.fulfillment === "LINEN" ? "linen" : "wdf"] += net;
       groups.set(county, group);
-      data.entries.push({ id: p.id, date: businessDay(p.createdAt), kind: p.order.fulfillment === "LINEN" ? "Linen payment" : "WDF payment", amount: p.amountCents, note: "Invoice #" + p.order.number + " · " + county });
+      data.entries.push({ id: p.id, date: businessDay(p.createdAt), kind: p.order.fulfillment === "LINEN" ? "Linen payment" : "WDF payment", amount: net, gross: p.amountCents, salesTax: p.salesTaxCents, taxRateBps: p.order.taxRateBps, note: "Invoice #" + p.order.number + " · " + county });
     }
     data.services = [...groups.values()];
     return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });

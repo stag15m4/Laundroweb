@@ -34,6 +34,7 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { key, value } = await req.json();
+  if (typeof key === "string" && key.startsWith("salesTax.")) return NextResponse.json({ error: "Use the dedicated tax settings workflow." }, { status: 403 });
   if (!key || value === undefined) {
     return NextResponse.json({ error: "key and value required" }, { status: 400 });
   }

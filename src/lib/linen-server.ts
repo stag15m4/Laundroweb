@@ -5,6 +5,9 @@ import { WdfError, integer, text, date, key } from "@/lib/wdf-pricing";
 import { applyMovement, estimateTowels, serviceWeek, Movement } from "@/lib/linen";
 import { ServiceLocation, locationSnapshot } from "@/lib/wdf-location";
 
+import { serviceTaxConfig } from "./service-tax-server";
+import { serviceTaxQuote, verifyTaxPreview } from "./service-tax";
+
 type Actor = { id: string; name: string; role: string };
 function requireOwner(user: Actor) {
   if (user.role !== "OWNER") throw new WdfError("Only an owner can change rental agreements, reconcile inventory or write off losses.", 403);
@@ -78,20 +81,23 @@ export async function writeLinen(tx: Prisma.TransactionClient, user: Actor, body
     if (plan.version !== integer(body.version, "Agreement version")) throw new WdfError("Rental agreement changed. Reload before billing.", 409);
     if (!plan.weeklyFeeCents) throw new WdfError("An owner must set an agreed weekly price before invoicing.");
     const description = "Weekly " + plan.itemName + " rental · week of " + weekStart + " · " + plan.towelsPerExchange + " towels per exchange";
+    const serviceLocation = locationSnapshot("LINEN", customer.deliveryLocation as ServiceLocation);
+    const tax = serviceTaxQuote(plan.weeklyFeeCents, serviceLocation, (await serviceTaxConfig(tx)).active);
+    verifyTaxPreview(tax, body.expectedTaxCents);
     const order = await tx.wdfOrder.create({ data: {
       requestKey: "linen-" + plan.id + "-" + weekStart, requestDigest: digest,
       customerId, customerName: customer.name, customerPhone: customer.phone, customerEmail: customer.email,
       billingAddress: customer.billingAddress, fulfillment: "LINEN",
       serviceLocation: customer.deliveryLocation ? JSON.parse(JSON.stringify(locationSnapshot("LINEN", customer.deliveryLocation as ServiceLocation))) : Prisma.DbNull,
       preferences: customer.preferences, weightHundredths: 0, rateCents: 200, minimumCents: 0, pricingSource: "LINEN_AGREEMENT",
-      pricingReason: "Agreed weekly linen rental", laundryCents: 0, totalCents: plan.weeklyFeeCents, status: "READY",
+      pricingReason: "Agreed weekly linen rental", laundryCents: 0, totalCents: tax.totalCents, salesTaxCents: tax.salesTaxCents, taxRateBps: tax.taxRateBps, status: "READY",
       createdById: user.id, createdByName: user.name,
       lines: { create: { description, quantity: 1, unitCents: plan.weeklyFeeCents, totalCents: plan.weeklyFeeCents } },
-      audits: { create: { actorId: user.id, actorName: user.name, action: "LINEN_INVOICE_CREATED", detail: { planId: plan.id, weekStart, weeklyFeeCents: plan.weeklyFeeCents, towelsPerExchange: plan.towelsPerExchange } } },
+      audits: { create: { actorId: user.id, actorName: user.name, action: "LINEN_INVOICE_CREATED", detail: { planId: plan.id, weekStart, weeklyFeeCents: plan.weeklyFeeCents, ...tax, towelsPerExchange: plan.towelsPerExchange } } },
     } });
     await tx.wdfLinenCharge.create({ data: { planId: plan.id, weekStart, orderId: order.id } });
     await tx.wdfLinenPlan.update({ where: { id: plan.id }, data: { version: { increment: 1 } } });
-    await tx.wdfAudit.create({ data: audit(user, customerId, "LINEN_WEEK_BILLED", { orderId: order.id, weekStart, amountCents: plan.weeklyFeeCents }) });
+    await tx.wdfAudit.create({ data: audit(user, customerId, "LINEN_WEEK_BILLED", { orderId: order.id, weekStart, amountCents: tax.totalCents, salesTaxCents: tax.salesTaxCents }) });
     return { orderId: order.id, alreadyBilled: false };
   }
   if (action !== "linen.exchange" && action !== "linen.reconcile") throw new WdfError("Unknown linen action.");

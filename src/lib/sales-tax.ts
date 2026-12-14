@@ -53,6 +53,6 @@ export function filingPeriod(anchor: string, frequency: "month" | "quarter") {
 export type TaxSources = {
   start: string; end: string; coin: number; cardReports: number; cardDeposits: number;
   pendingCard: number; vending: number; other: number; partialReports: string[];
-  services: { county: string; amount: number; wdf: number; linen: number }[];
-  entries: { id: string; date: string; kind: string; amount: number; note: string }[];
+  services: { county: string; amount: number; wdf: number; linen: number; tax: number; legacyGross: number }[];
+  entries: { id: string; date: string; kind: string; amount: number; note: string; gross?: number; salesTax?: number; taxRateBps?: number | null }[];
 };

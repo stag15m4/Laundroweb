@@ -1,5 +1,6 @@
 "use client";
 
+import { Activation } from "./activation";
 import { useState } from "react";
 import { Header } from "@/components/layout/Header";
 import { PageTabs } from "@/components/layout/PageTabs";
@@ -73,8 +74,8 @@ export function SalesTaxWorksheet() {
       [13, "State and local tax", "", "", dollars(report.tax)], [14, "Excess collections", "", "", dollars(report.excess)], [15, "Total tax before other adjustments", "", "", dollars(report.total)],
       [], ["Reviewed inputs"], ...fields.map(([k, label]) => [label, values[k]]), ["Vending price includes tax", String(inclusive)],
       [], ["County", "Rate components", "Taxable receipts", "Purchases for use"], ...bases.map(r => [r.county, r.rate, dollars(r.receipts), dollars(r.use)]),
-      ["E-536 required", report.e536 ? "Yes" : "No"], [], ["Source record ID", "Date", "Type", "Amount", "Note"],
-      ...data.entries.map(r => [r.id, r.date, r.kind, dollars(r.amount), r.note]),
+      ["E-536 required", report.e536 ? "Yes" : "No"], [], ["Source record ID", "Date", "Type", "Net amount", "Note", "Gross payment", "Sales tax", "Invoice rate bps"],
+      ...data.entries.map(r => [r.id, r.date, r.kind, dollars(r.amount), r.note, r.gross == null ? "" : dollars(r.gross), r.salesTax == null ? "" : dollars(r.salesTax), r.taxRateBps ?? ""]),
     ];
     const escape = (v: string | number) => '"' + String(v).replace(/^[=+@\-]/, m => "'" + m).replace(/"/g, '""') + '"';
     const url = URL.createObjectURL(new Blob([records.map(r => r.map(escape).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
@@ -84,6 +85,7 @@ export function SalesTaxWorksheet() {
     <Header title="Sales & Use Tax" description="North Carolina E-500 filing worksheet" />
     <PageTabs tabs={[{ label: "Revenue", href: "/dashboard/revenue" }, { label: "Expenses", href: "/dashboard/expenses" }, { label: "Utilities", href: "/dashboard/utilities" }, { label: "Reports", href: "/dashboard/reports" }, { label: "Sales Tax", href: "/dashboard/sales-tax" }]} />
     <div className="p-4 sm:p-6 space-y-5 max-w-6xl">
+      <Activation />
       <Card><CardContent className="pt-6 flex flex-wrap items-end gap-3">
         <label className="text-sm">Filing frequency<select className="block border rounded-md p-2 mt-1" disabled={busy} value={frequency} onChange={e => { invalidate(); setFrequency(e.target.value as typeof frequency); }}><option value="quarter">Quarterly</option><option value="month">Monthly</option></select></label>
         <label className="text-sm">Month in filing period<Input className="mt-1" type="month" min="2026-07" max={businessDay().slice(0, 7)} value={month} disabled={busy} onChange={e => { invalidate(); setMonth(e.target.value); }} /></label>
@@ -101,7 +103,7 @@ export function SalesTaxWorksheet() {
           {data.other !== 0 && <p className="text-sm text-amber-800">{money(data.other)} is unclassified and not automatically included. Allocate it to the appropriate verified filing fields.</p>}
           {data.partialReports.length > 0 && <p className="text-amber-800">Cross-period FasCard reports not included: {data.partialReports.join("; ")}. Obtain the period-specific sales figures.</p>}
           <p className="text-sm text-gray-600">Coin and vending use collection dates; payment records use receipt dates. Compare to actual sales for the filing period. Bank deposits, coin changer cash, and vending inventory sales are not added to the worksheet. Refunds in service payments are netted.</p>
-          <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Service location</th><th className="text-right">WDF payments</th><th className="text-right">Linen payments</th></tr></thead><tbody>{data.services.map(s => <tr key={s.county} className="border-t"><td>{s.county}</td><td className="text-right">{money(s.wdf)}</td><td className="text-right">{money(s.linen)}</td></tr>)}</tbody></table></div>
+          <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr><th className="text-left">Service location</th><th className="text-right">WDF net</th><th className="text-right">Linen net</th><th className="text-right">Tax collected</th><th className="text-right">Legacy gross (review)</th></tr></thead><tbody>{data.services.map(s => <tr key={s.county} className="border-t"><td>{s.county}</td><td className="text-right">{money(s.wdf)}</td><td className="text-right">{money(s.linen)}</td><td className="text-right">{money(s.tax)}</td><td className="text-right">{money(s.legacyGross)}</td></tr>)}</tbody></table></div>
           <details><summary className="cursor-pointer text-sm text-blue-700">Review source records ({data.entries.length})</summary><div className="max-h-72 overflow-auto"><table className="w-full text-xs"><tbody>{data.entries.map(r => <tr key={r.id} className="border-t"><td>{r.date}</td><td>{r.kind}</td><td className="text-right">{money(r.amount)}</td><td className="pl-3">{r.note}</td></tr>)}</tbody></table></div></details>
         </CardContent></Card>
         <Card><CardHeader><CardTitle>Verify filing amounts</CardTitle></CardHeader><CardContent className="space-y-4">
@@ -110,7 +112,7 @@ export function SalesTaxWorksheet() {
           <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={inclusive} onChange={e => { setInclusive(e.target.checked); setReviewed(false); }} /> Vending prices include sales tax (Sampson, 7%)</label>
           <p className="text-sm">Vending exempt: {money(vending.exempt)} · taxable: {money(vending.taxable)} · embedded tax: {money(vending.embeddedTax)}</p>
           <h3 className="font-semibold">Taxable service and other sales by county</h3>
-          <p className="text-sm text-gray-600">Laundroweb does not currently store a separate sales-tax amount on service invoices. Remove any actual tax collected from service receipts, verify sourcing/rates for the period, and add any other taxable sales. Enter only purchases owing both state and county use tax; partially taxed purchases need manual handling on the official form. Rates are suggested from July 2026 instructions.</p>
+          <p className="text-sm text-gray-600">New taxed service invoices show tax-exclusive receipts below. Review legacy invoices without tax fields, and remove any separately collected tax from those receipts, verify sourcing/rates for the period, and add any other taxable sales. Enter only purchases owing both state and county use tax; partially taxed purchases need manual handling on the official form. Rates are suggested from July 2026 instructions.</p>
           {rows.map((r, i) => <div key={i} className="grid sm:grid-cols-5 gap-2 items-end">
             <label className="text-sm">County<Input value={r.county} disabled={i === 0} onChange={e => change(i, { county: e.target.value, rate: rateFor(e.target.value) })} /></label>
             <label className="text-sm">Local/transit rate<select className="block w-full border rounded-md p-2" value={r.rate} disabled={i === 0} onChange={e => change(i, { rate: e.target.value as CountyRate })}>{Object.keys(COUNTY_RATES).map(k => <option key={k}>{k}</option>)}</select></label>

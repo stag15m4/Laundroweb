@@ -76,7 +76,7 @@ jobs:
         run: node --import tsx --test tests/phone.test.ts tests/phone-triage.test.ts tests/phone-origin.test.ts tests/phone-schedule.test.ts
 
       - name: WDF pricing tests
-        run: node --import tsx --test tests/wdf-pricing.test.ts
+        run: node --import tsx --test tests/wdf-pricing.test.ts tests/service-tax.test.ts
 
       - name: WDF geolocation and confirmation tests
         run: node --import tsx --test tests/wdf-geolocation.test.ts

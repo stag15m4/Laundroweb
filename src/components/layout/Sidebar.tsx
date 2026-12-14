@@ -30,7 +30,7 @@ const EQUIPMENT_PATHS = [
   "/dashboard/pricing",
   "/dashboard/manuals",
 ];
-const FINANCE_PATHS = ["/dashboard/revenue", "/dashboard/expenses", "/dashboard/utilities", "/dashboard/reports"];
+const FINANCE_PATHS = ["/dashboard/revenue", "/dashboard/expenses", "/dashboard/utilities", "/dashboard/reports", "/dashboard/sales-tax"];
 
 type NavItem = {
   href: string;

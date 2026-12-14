@@ -245,6 +245,7 @@ export default function ReportsPage() {
         { label: "Expenses", href: "/dashboard/expenses" },
         { label: "Utilities", href: "/dashboard/utilities" },
         { label: "Reports", href: "/dashboard/reports" },
+        { label: "Sales Tax", href: "/dashboard/sales-tax" },
       ]} />
 
       <div className="p-6 space-y-6">

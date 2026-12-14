@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { money, displayDate } from "@/lib/wdf-types";
+import { serviceTaxQuote } from "@/lib/service-tax";
 import { estimateTowels } from "@/lib/linen";
 import { ServiceLocation } from "@/lib/wdf-location";
 
@@ -22,7 +23,7 @@ type Plan = {
   notes: string | null; active: boolean; version: number; exchanges: Exchange[];
   charges: { weekStart: string; order: { id: string; number: number; status: string; totalCents: number } }[];
 };
-type Data = { customer: { id: string; name: string; active: boolean; deliveryLocation: ServiceLocation | null; version: number }; plan: Plan | null; balance: { towels: number; bags: number }; isOwner: boolean };
+type Data = { customer: { id: string; name: string; active: boolean; deliveryLocation: ServiceLocation | null; version: number }; plan: Plan | null; balance: { towels: number; bags: number }; isOwner: boolean; taxConfig?: { active: boolean } };
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const box = "rounded-xl border border-gray-200 bg-white p-4 sm:p-6";
 const select = "w-full rounded-md border border-gray-300 bg-white p-2 text-sm";
@@ -159,11 +160,19 @@ export function LinenAccount({ customerId, onOrder, hideAddresses = false, addre
       <div className={box + " space-y-4"}>
         <h4 className="font-semibold">Weekly rental invoice</h4>
         {!data.customer.deliveryLocation && <p className="text-sm text-amber-800">Confirm the primary linen location above before creating a new invoice. Previously billed weeks can still be opened.</p>}
-        <p className="text-sm">Uses the owner's agreed flat weekly price. Cash, check and card payments are recorded through the existing WDF invoice.</p>
+        <p className="text-sm">Uses the owner's agreed flat weekly price plus applicable sales tax when collection is active. Cash, check and card payments are recorded through the existing WDF invoice.</p>
         <form className="space-y-3" onSubmit={e => {
-          e.preventDefault(); save({ action: "linen.bill", version: p.version, weekStart: week }, r => viewOrder(r.orderId));
+          e.preventDefault();
+          try { const tax = serviceTaxQuote(p.weeklyFeeCents ?? 0, data.customer.deliveryLocation, data.taxConfig?.active === true);
+            save({ action: "linen.bill", version: p.version, weekStart: week, expectedTaxCents: tax.salesTaxCents }, r => viewOrder(r.orderId));
+          } catch (err) { if (p.charges.some(c => c.weekStart === week)) save({ action: "linen.bill", version: p.version, weekStart: week }, r => viewOrder(r.orderId)); else setError((err as Error).message); }
         }}>
           <Field label="Service week starts (Monday)"><Input required type="date" value={week} onChange={e => setWeek(e.target.value)} /></Field>
+          {(() => { try {
+            if (p.weeklyFeeCents === null) return null;
+            const tax = serviceTaxQuote(p.weeklyFeeCents, data.customer.deliveryLocation, data.taxConfig?.active === true);
+            return <div className="text-sm"><p>Weekly subtotal: {money(tax.subtotalCents)}</p>{tax.taxRateBps !== null ? <p>Sales tax ({(tax.taxRateBps / 100).toFixed(2)}%): {money(tax.salesTaxCents)}</p> : <p className="text-amber-800">Automatic sales tax is not active.</p>}<p className="font-semibold">New invoice total: {money(tax.totalCents)}</p></div>;
+          } catch { return <p className="text-amber-800 text-sm">Confirm the service county to calculate tax.</p>; } })()}
           <Button disabled={busy || !p.active || !data.customer.active || p.weeklyFeeCents === null}>Create / open weekly invoice</Button>
         </form>
         <p className="text-xs text-gray-500">One invoice per account per service week. No automatic recurring billing, loss charges or bank transactions.</p>

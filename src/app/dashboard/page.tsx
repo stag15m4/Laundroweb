@@ -23,9 +23,9 @@ async function getDailyRevenueAverages(now: Date): Promise<DailyRevenueAverages>
     const [revenue, cards, services] = await Promise.all([
       prisma.revenueEntry.aggregate({ where: { date: range, NOT: [{ id: { startsWith: "fascard-daily-" } }, { id: { startsWith: "fascard-period-" } }] }, _sum: { amount: true } }),
       prisma.cardDeposit.aggregate({ where: { postedDate: range }, _sum: { amount: true } }),
-      prisma.wdfPayment.aggregate({ where: { voidedAt: null, createdAt: range }, _sum: { amountCents: true } }),
+      prisma.wdfPayment.aggregate({ where: { voidedAt: null, createdAt: range }, _sum: { amountCents: true, salesTaxCents: true } }),
     ]);
-    return [period, { total: moneySum([Number(revenue._sum.amount ?? 0), Number(cards._sum.amount ?? 0), (services._sum.amountCents ?? 0) / 100]), days }] as const;
+    return [period, { total: moneySum([Number(revenue._sum.amount ?? 0), Number(cards._sum.amount ?? 0), ((services._sum.amountCents ?? 0) - (services._sum.salesTaxCents ?? 0)) / 100]), days }] as const;
   }));
   return Object.fromEntries(entries) as DailyRevenueAverages;
 }

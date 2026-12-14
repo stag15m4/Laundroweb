@@ -10,13 +10,13 @@ export type Customer = {
 };
 export type Audit = { id: string; action: string; actorName: string; createdAt: string; detail: unknown };
 export type Payment = {
-  id: string; amountCents: number; method: string; kind: string; reference: string | null;
+  id: string; amountCents: number; salesTaxCents: number; method: string; kind: string; reference: string | null;
   reason: string | null; recordedByName: string; createdAt: string; voidedAt: string | null; voidReason: string | null;
 };
 export type Order = {
   id: string; number: number; customerId: string; customerName: string; customerPhone: string | null; customerEmail: string | null;
   preferences: string | null; weightHundredths: number; rateCents: number; minimumCents: number;
-  pricingSource: string; pricingReason: string | null; laundryCents: number; totalCents: number;
+  pricingSource: string; pricingReason: string | null; laundryCents: number; totalCents: number; salesTaxCents: number; taxRateBps: number | null;
   status: string; dueAt: string | null; notes: string | null; machineNotes: string | null; laborMinutes: number;
   version: number; createdAt: string; createdByName: string;
   paidCents: number; balanceCents: number; paymentStatus: string;

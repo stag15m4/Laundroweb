@@ -842,6 +842,9 @@ model WdfOrder {
   pricingSource String
   pricingReason String?
   laundryCents Int
+  // Null rate identifies historical/unconfigured invoices. Tax is added to subtotal.
+  taxRateBps Int?
+  salesTaxCents Int @default(0)
   totalCents Int
   status String @default("RECEIVED")
   dueAt DateTime?
@@ -880,6 +883,8 @@ model WdfPayment {
   method String
   kind String @default("PAYMENT")
   amountCents Int
+  // Signed tax component of the gross payment or refund.
+  salesTaxCents Int @default(0)
   reference String?
   reason String?
   recordedById String

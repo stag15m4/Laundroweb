@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { LinenAccount } from "@/components/LinenAccount";
 import { ServiceAddresses } from "@/components/ServiceAddresses";
+import { serviceTaxQuote } from "@/lib/service-tax";
 import { CLW_LOCATION, mapsUrl } from "@/lib/wdf-location";
 import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,7 @@ export default function WdfPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [owner, setOwner] = useState(false);
+  const [taxActive, setTaxActive] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("OPEN");
   const [loading, setLoading] = useState(true);
@@ -79,7 +81,7 @@ export default function WdfPage() {
     const sequence = ++reads.current;
     const data = await api(q ? "?q=" + encodeURIComponent(q) : "");
     if (sequence !== reads.current) return;
-    setOrders(data.orders); setCustomers(data.customers); setSummary(data.summary); setOwner(data.isOwner); setLoading(false);
+    setOrders(data.orders); setCustomers(data.customers); setSummary(data.summary); setOwner(data.isOwner); setTaxActive(data.taxConfig?.active === true); setLoading(false);
   }
   useEffect(() => {
     const timer = setTimeout(() => { load(search).catch(e => { setError(e.message); setLoading(false); }); }, 250);
@@ -150,7 +152,7 @@ export default function WdfPage() {
     try {
       // Refresh the customer picker independently of the list's search filter.
       const data = await api("");
-      setCustomers(data.customers);
+      setCustomers(data.customers); setTaxActive(data.taxConfig?.active === true);
       const preferred = detail?.customer.active ? detail.customer.id : "";
       if (preferred && !data.customers.some((c: Customer) => c.id === preferred)) setCustomers([...data.customers, detail!.customer]);
       setOrderCustomer(preferred); setFulfillment("PICKUP"); setWeight(""); setDue(""); setOrderNotes(""); setOverride(false); setOverrideReason(""); setLines([]);
@@ -163,10 +165,13 @@ export default function WdfPage() {
   let preview: { laundryCents: number; totalCents: number } | null = null;
   try { preview = quote(Math.round(Number(weight) * 100), rateCents, minimumCents, lines.map(l => ({ quantity: Number(l.quantity), unitCents: cents(l.price) }))); } catch { /* incomplete form */ }
 
+  let taxPreview: ReturnType<typeof serviceTaxQuote> | null = null;
+  try { if (preview) taxPreview = serviceTaxQuote(preview.totalCents, fulfillment === "PICKUP" ? CLW_LOCATION : chosenCustomer?.deliveryLocation, taxActive); } catch { /* unverified location */ }
+
   async function saveOrder(e: React.FormEvent) {
     e.preventDefault();
     await mutate({ action: "order.create", requestKey: orderKey.current, customerId: orderCustomer,
-      fulfillment, customerVersion: chosenCustomer?.version,
+      fulfillment, customerVersion: chosenCustomer?.version, expectedTaxCents: taxPreview?.salesTaxCents,
       weightHundredths: Math.round(Number(weight) * 100), dueAt: iso(due), notes: orderNotes,
       lines: lines.map(l => ({ description: l.description, quantity: Number(l.quantity), unitCents: cents(l.price) })),
       ...(override ? { rateCents, minimumCents, pricingReason: overrideReason } : {}),
@@ -267,7 +272,7 @@ export default function WdfPage() {
           <div className="flex gap-2"><a target="_blank" rel="noopener noreferrer" href={"/wdf/print/" + selected.id}><Button variant="outline"><Printer className="mr-2 h-4 w-4" />Invoice / receipt</Button></a><a target="_blank" rel="noopener noreferrer" href={"/wdf/print/" + selected.id + "?ticket=1"}><Button variant="outline">Bag ticket</Button></a></div>
         </div>
         <div className={panel}><div className="flex flex-wrap justify-between gap-3"><div><h2 className="text-xl font-semibold">Order #{selected.number}</h2><button className="text-blue-600 underline" onClick={() => openCustomer(selected.customerId)}>{selected.customerName}</button><p className="text-sm text-gray-500">{selected.customerPhone}</p></div>
-          <div className="text-right"><p className="text-2xl font-semibold">{money(selected.totalCents)}</p><p>{selected.status === "CANCELLED" ? "Cancelled" : money(selected.balanceCents) + " outstanding"}</p></div></div>
+          <div className="text-right">{selected.taxRateBps !== null && <><p>Subtotal: {money(selected.totalCents - selected.salesTaxCents)}</p><p>Sales tax ({(selected.taxRateBps / 100).toFixed(2)}%): {money(selected.salesTaxCents)}</p></>}<p className="text-2xl font-semibold">{money(selected.totalCents)}</p><p>{selected.status === "CANCELLED" ? "Cancelled" : money(selected.balanceCents) + " outstanding"}</p></div></div>
           <div className="mt-4 text-sm space-y-2">
             {selected.weightHundredths > 0 && <p>{(selected.weightHundredths / 100).toFixed(2)} lb × {money(selected.rateCents)}/lb = {money(selected.laundryCents)} <span className="text-gray-500">(minimum {money(selected.minimumCents)})</span></p>}
             {selected.lines.map(l => <p key={l.id}>{l.quantity} × {l.description} @ {money(l.unitCents)} = {money(l.totalCents)}</p>)}
@@ -354,9 +359,12 @@ export default function WdfPage() {
             </>}
             <Field label="Promised pickup"><Input type="datetime-local" value={due} onChange={e => { setDue(e.target.value); orderKey.current = crypto.randomUUID(); }} /></Field>
             <Field label="Internal order notes"><Textarea value={orderNotes} onChange={e => { setOrderNotes(e.target.value); orderKey.current = crypto.randomUUID(); }} /></Field>
-            <p className="text-xl font-semibold">Total: {preview ? money(preview.totalCents) : "—"}</p>
+            <p>Subtotal: {preview ? money(preview.totalCents) : "—"}</p>
+            {taxActive && <p>Sales tax: {taxPreview ? money(taxPreview.salesTaxCents) + " (" + ((taxPreview.taxRateBps ?? 0) / 100).toFixed(2) + "%)" : "Confirm service county"}</p>}
+            {!taxActive && <p className="text-sm text-amber-800">Automatic sales tax is not active.</p>}
+            <p className="text-xl font-semibold">Total: {taxPreview ? money(taxPreview.totalCents) : "—"}</p>
             <p className="text-xs text-gray-500">Weight 0 is allowed for specialty-only orders. Prices are confirmed and saved by the server when you create the order.</p>
-            <Button disabled={busy || !preview || !chosenCustomer || (fulfillment === "DELIVERY" && !chosenCustomer.deliveryLocation)} className="w-full">Create order</Button>
+            <Button disabled={busy || !taxPreview || !chosenCustomer || (fulfillment === "DELIVERY" && !chosenCustomer.deliveryLocation)} className="w-full">Create order</Button>
           </form>
         </DialogContent>
       </Dialog>

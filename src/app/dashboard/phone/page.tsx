@@ -1,6 +1,7 @@
 "use client";
 import { weekdays, legacyWeek, type OnCallDay } from "@/lib/phone/schedule";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PhoneEvidence } from "@/components/phone/PhoneEvidence";
 import { OutboundDialer } from "@/components/phone/OutboundDialer";
 import { PhoneCallNotes, type CallNote } from "@/components/phone/PhoneCallNotes";
 import { useSession } from "next-auth/react";
@@ -54,6 +55,7 @@ type Message = {
   transcriptionError: string | null;
   status: string;
   recordingSid: string | null;
+  evidence?: { preservedAt: string } | null;
   transcript: string | null;
   duration: number | null;
   createdAt: string;
@@ -323,6 +325,7 @@ export default function PhonePage() {
                       <p className="text-xs text-gray-500">{note.authorName} · {date(note.createdAt)}</p>
                     </li>
                   ))}</ul> : <p className="text-sm text-gray-500">No notes recorded.</p>}
+                  {owner && <PhoneEvidence id={message.id} recordingSid={message.recordingSid} preservedAt={message.evidence?.preservedAt} onPreserved={loadInbox} />}
                 </CardContent>
               </Card>
             ) : (
@@ -457,6 +460,7 @@ export default function PhonePage() {
                     </details>
                   )}
                   <PhoneCallNotes messageId={message.id} customerName={message.customerName} notes={message.notes} onSaved={loadInbox} />
+                  {owner && <PhoneEvidence id={message.id} recordingSid={message.recordingSid} preservedAt={message.evidence?.preservedAt} onPreserved={loadInbox} />}
                   {message.unread && <Button variant="ghost" disabled={busy === message.id} onClick={() => act(message.id, "read")}>Mark read</Button>}
                   {message.status !== "RESOLVED" && (
                     <div className="flex flex-wrap gap-2">

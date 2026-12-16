@@ -48,7 +48,8 @@ export async function GET(request: Request) {
         where, take: 51,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        select: { id: true, caller: true, customerName: true, createdAt: true,
+        select: { id: true, caller: true, customerName: true, createdAt: true, recordingSid: true,
+          ...(user.role === "OWNER" ? { evidence: { select: { preservedAt: true } } } : {}),
           notes: { orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             select: { id: true, body: true, createdAt: true, authorName: true } } },
       }),
@@ -62,7 +63,7 @@ export async function GET(request: Request) {
       take: 51,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      include: { notes: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, authorName: true, body: true, createdAt: true } }, attempts: { orderBy: { sequence: "asc" } }, reads: { where: { userId: user.id }, select: { readAt: true } } },
+      include: { ...(user.role === "OWNER" ? { evidence: { select: { preservedAt: true } } } : {}), notes: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, authorName: true, body: true, createdAt: true } }, attempts: { orderBy: { sequence: "asc" } }, reads: { where: { userId: user.id }, select: { readAt: true } } },
     }),
     prisma.phoneMessage.count({ where: { urgent: true, status: "OPEN" } }),
   ]);

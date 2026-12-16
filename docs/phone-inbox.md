@@ -236,3 +236,29 @@ After deployment, live verification: call a separate test phone from the dialer,
 Phone Setup has a seven-day schedule, Sunday through Saturday. Each day can be Off, All day, or a time range. Save phone settings to apply changes; turning off Use weekly on-call schedule enables round-the-clock coverage. Times use America/New_York and follow DST. Overnight ranges belong to the starting day and continue into the next day even if that next day is Off. Clear the prior day's overnight shift too if no early-morning coverage is wanted. Existing daily coverage is preserved until edited; no weekend-off assumption is applied automatically.
 
 The worker uses saved weekly coverage when present, falling back to legacy daily hours for existing configurations. Routine messages never cause alert calls. Urgent service messages remain queued outside coverage and resume at the next scheduled period. Critical and uncertain/review messages retain their existing anytime alert behavior. Manual outbound calls remain available outside the schedule. This changes coverage hours, not contact rotation or assignment of different people to specific days.
+
+
+## Evidence preservation and UniFi Protect
+
+Owners can preserve a selected voicemail from any inbox entry (including resolved
+and customer-history results). Confirm **Preserve as Evidence** after saving
+the relevant action notes. Laundroweb retrieves the provider's unmodified WAV
+representation, checks the format and size, and stores an independent snapshot
+in the database with the SHA-256 digest, original metadata, transcript, AI
+summary and current signed-in staff action notes. The snapshot is fixed;
+later edits to live notes do not alter it. Repeat preservation is idempotent.
+The app has no archive update/delete API; the database restricts deletion of
+a referenced message. Database administrators still control the underlying
+storage, so this is not WORM storage or an independent digital signature.
+
+Download the ZIP for an entire package, or the WAV audio and PDF notes
+separately for UniFi Protect Case Manager. The ZIP also contains exact UTF-8
+notes and JSON metadata; the PDF represents unsupported font characters as
+Unicode escapes to avoid silently dropping them. Upload the supported files
+to the relevant UniFi case and verify playback and inclusion before closing
+the case. No direct UniFi upload API or automated confirmation is used.
+Only owner accounts can preserve or download. No automatic deletion of Twilio
+audio or Laundroweb records occurs when exporting. Keep an off-site backup
+of important evidence, and distinguish the automated transcript/summary
+from the source audio. UniFi's authenticity verification applies to its own
+supported exports, not the Laundroweb WAV digest.

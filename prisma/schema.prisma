@@ -751,6 +751,7 @@ model PhoneMessage {
   attempts        PhoneAttempt[]
   reads           PhoneMessageRead[]
   notes           PhoneMessageNote[]
+  evidence        PhoneEvidence?
 
   @@index([urgent, status, nextAttemptAt])
 }
@@ -1029,4 +1030,14 @@ model PhoneOutboundCall {
   finishedAt     DateTime?
   createdAt      DateTime @default(now())
   @@index([userId, createdAt])
+}
+
+// Selected voicemail evidence only; no automatic purge or API mutation.
+model PhoneEvidence {
+  messageId   String       @id
+  message     PhoneMessage @relation(fields: [messageId], references: [id], onDelete: Restrict)
+  preservedAt DateTime     @default(now())
+  snapshot    String
+  audio       Bytes
+  audioSha256 String
 }

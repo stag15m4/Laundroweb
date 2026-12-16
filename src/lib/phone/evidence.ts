@@ -36,6 +36,7 @@ export async function readEvidenceAudio(response: Response) {
 export type EvidenceSnapshot = {
   version: 1;
   preservedAt: string;
+  signingKeyFingerprint: string;
   preservedBy: { id: string; name: string };
   audio: { filename: string; bytes: number; sha256: string; source: string };
   message: {
@@ -66,6 +67,7 @@ export function evidenceText(s: EvidenceSnapshot) {
     "Laundroweb ID: " + m.id, "Twilio call SID: " + m.callSid,
     "Twilio recording SID: " + val(m.recordingSid),
     "Audio: " + s.audio.filename, "Audio SHA-256: " + s.audio.sha256,
+    "Signing public key SHA-256 (SPKI DER): " + s.signingKeyFingerprint,
     "Status at preservation: " + m.status,
     "Acknowledged: " + when(m.acknowledgedAt) + " by " + val(m.acknowledgedBy),
     "Resolved: " + when(m.resolvedAt) + " by " + val(m.resolvedBy),

@@ -1040,4 +1040,10 @@ model PhoneEvidence {
   snapshot    String
   audio       Bytes
   audioSha256 String
+  reportText  String
+  reportPdf   Bytes
+  readme      String
+  manifest    String
+  signature   Bytes
+  publicKey   String
 }

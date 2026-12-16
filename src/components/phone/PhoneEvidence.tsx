@@ -39,7 +39,7 @@ export function PhoneEvidence({ id, recordingSid, preservedAt, onPreserved }: {
         <a className="underline" href={url + "?format=txt"} download>Notes (text)</a>
         <a className="underline" href={url + "?format=json"} download>Metadata (JSON)</a>
       </div>
-      <p className="text-xs text-gray-600">Upload the audio and notes to the matching UniFi Protect Case File. The ZIP contains all files. Upload is manual; Laundroweb does not verify import.</p>
+      <p className="text-xs text-gray-600">Upload the audio and notes to the matching UniFi Protect Case File. Keep the entire signed ZIP (including verification guide, manifest and signature) with the UniFi case. Upload is manual; Laundroweb does not verify import.</p>
     </> : <Button size="sm" variant="outline" disabled={busy} onClick={preserve}>{busy ? "Preserving…" : "Preserve as Evidence"}</Button>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
   </div>;

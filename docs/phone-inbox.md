@@ -262,3 +262,33 @@ audio or Laundroweb records occurs when exporting. Keep an off-site backup
 of important evidence, and distinguish the automated transcript/summary
 from the source audio. UniFi's authenticity verification applies to its own
 supported exports, not the Laundroweb WAV digest.
+
+
+### Evidence signature configuration and verification
+
+Before deploying this feature generate a dedicated Ed25519 private key, store
+its PKCS#8 DER bytes as Base64 in the server-only Railway secret
+PHONE_EVIDENCE_SIGNING_KEY, and keep a secure backed-up copy. One possible
+offline setup is OpenSSL 3: use `openssl genpkey -algorithm ED25519 -out private.pem`,
+`openssl pkey -in private.pem -outform DER -out private.der`, then encode
+private.der to Base64 in a secure local environment without logging its value.
+Never place the private key in source control, the database, a client variable,
+or an evidence package. Securely transfer only the Base64 value into the
+Railway secret. Extract the corresponding public key with
+`openssl pkey -in private.pem -pubout -out signing-public-key.pem` and keep it
+independently with the evidence custodian (record its DER/SPKI SHA-256 before use).
+If the private key is missing or invalid, preservation fails explicitly; no
+unsigned record is marked preserved. Rotation must retain each old public key
+and its independently trusted fingerprint.
+
+Each archive is signed once over a SHA-256 manifest listing every actual file,
+including the WAV, the exact generated PDF, UTF-8 notes, metadata, public key
+and a plain-language README. The exact signed report and verification material
+are stored, not regenerated on download. The server verifies all digests and the
+signature before returning any archived file. The signature verifies content
+against the recorded public key; trust in that key requires a separately retained
+copy/fingerprint. It is not a trusted timestamp, independent custody log, or
+guarantee of legal admissibility. The full signed ZIP should be kept with the case
+even if WAV and PDF are attached individually. The README provides independent
+OpenSSL verification instructions and identifies limitations of the source
+recording, AI transcript, notes and post-export custody.

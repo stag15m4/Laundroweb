@@ -5,6 +5,8 @@ import { recordingPattern } from "@/lib/phone/core";
 import { providerAuth, providerReady } from "@/lib/phone/provider";
 import { readEvidenceAudio, sha256, evidenceText, evidencePdf, evidenceZip, type EvidenceSnapshot } from "@/lib/phone/evidence";
 
+import { signingKey, evidencePublicKey, evidenceReadme, signEvidence, verifyEvidence } from "@/lib/phone/evidence-signing";
+
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string }> };
@@ -30,6 +32,10 @@ export async function POST(request: Request, context: Context) {
   if (!m) return fail("Message not found.", 404);
   if (!m.recordingSid || !recordingPattern.test(m.recordingSid)) return fail("No voicemail recording is available to preserve.", 409);
   if (!providerReady()) return fail("Telephone provider is not configured.", 503);
+  let key: ReturnType<typeof signingKey>;
+  try { key = signingKey(); }
+  catch { return fail("Evidence signing is not configured. Contact the owner before preserving this recording.", 503); }
+  const signing = evidencePublicKey(key);
   let audio: Buffer;
   try {
     const response = await fetch("https://api.twilio.com/2010-04-01/Accounts/" + process.env.TWILIO_ACCOUNT_SID + "/Recordings/" + m.recordingSid + ".wav", {
@@ -40,12 +46,25 @@ export async function POST(request: Request, context: Context) {
     return fail("Could not retrieve the original voicemail. Nothing was archived; try again.", 502);
   }
   const preservedAt = new Date();
-  const snapshot: EvidenceSnapshot = { version: 1, preservedAt: preservedAt.toISOString(), preservedBy: { id: user.id, name: user.name },
+  const snapshot: EvidenceSnapshot = { version: 1, preservedAt: preservedAt.toISOString(), signingKeyFingerprint: signing.fingerprint, preservedBy: { id: user.id, name: user.name },
     audio: { filename: "voicemail.wav", bytes: audio.length, sha256: sha256(audio), source: "Twilio Recording resource (WAV)" }, message: m };
+  const json = JSON.stringify(snapshot, null, 2);
+  const reportText = evidenceText(snapshot);
+  const reportPdf = evidencePdf(reportText);
+  const readme = evidenceReadme(signing.fingerprint);
+  const files = [
+    { name: "voicemail.wav", bytes: audio },
+    { name: "call-notes.pdf", bytes: reportPdf },
+    { name: "call-notes.txt", bytes: Buffer.from(reportText, "utf8") },
+    { name: "metadata.json", bytes: Buffer.from(json, "utf8") },
+    { name: "README.txt", bytes: Buffer.from(readme, "utf8") },
+    { name: "signing-public-key.pem", bytes: Buffer.from(signing.pem, "utf8") },
+  ];
+  const signed = signEvidence(files, key);
   // An empty update makes retries idempotent and never replaces archived bytes.
   try {
     const archived = await prisma.phoneEvidence.upsert({ where: { messageId: id }, update: {},
-      create: { messageId: id, preservedAt, snapshot: JSON.stringify(snapshot, null, 2), audio, audioSha256: snapshot.audio.sha256 },
+      create: { messageId: id, preservedAt, snapshot: json, audio, audioSha256: snapshot.audio.sha256, reportText, reportPdf, readme, manifest: signed.manifest, signature: signed.signature, publicKey: signing.pem },
       select: { preservedAt: true } });
     return Response.json({ preservedAt: archived.preservedAt });
   } catch {
@@ -67,16 +86,24 @@ export async function GET(request: Request, context: Context) {
   if (sha256(audio) !== row.audioSha256) return fail("Archived audio integrity check failed.", 500);
   const snapshot = JSON.parse(row.snapshot) as EvidenceSnapshot;
   if (snapshot.audio.sha256 !== row.audioSha256) return fail("Archived metadata integrity check failed.", 500);
-  const text = Buffer.from(evidenceText(snapshot), "utf8");
+  const text = Buffer.from(row.reportText, "utf8");
   const json = Buffer.from(row.snapshot, "utf8");
+  const pdf = Buffer.from(row.reportPdf);
+  const files = [
+    { name: "voicemail.wav", bytes: audio }, { name: "call-notes.pdf", bytes: pdf },
+    { name: "call-notes.txt", bytes: text }, { name: "metadata.json", bytes: json },
+    { name: "README.txt", bytes: Buffer.from(row.readme, "utf8") },
+    { name: "signing-public-key.pem", bytes: Buffer.from(row.publicKey, "utf8") },
+  ];
+  if (!verifyEvidence(files, row.manifest, row.signature, row.publicKey)) return fail("Archived evidence signature or file digests failed verification.", 500);
   let bytes: Buffer, mime: string;
   if (format === "wav") { bytes = audio; mime = "audio/wav"; }
   else if (format === "txt") { bytes = text; mime = "text/plain; charset=utf-8"; }
   else if (format === "json") { bytes = json; mime = "application/json"; }
-  else if (format === "pdf") { bytes = evidencePdf(text.toString("utf8")); mime = "application/pdf"; }
+  else if (format === "pdf") { bytes = pdf; mime = "application/pdf"; }
   else {
-    bytes = evidenceZip([{ name: "voicemail.wav", bytes: audio }, { name: "call-notes.pdf", bytes: evidencePdf(text.toString("utf8")) },
-      { name: "call-notes.txt", bytes: text }, { name: "metadata.json", bytes: json }]);
+    bytes = evidenceZip([...files, { name: "SHA256SUMS.txt", bytes: Buffer.from(row.manifest, "utf8") },
+      { name: "SHA256SUMS.sig", bytes: Buffer.from(row.signature) }]);
     mime = "application/zip";
   }
   const filename = "CLW-phone-evidence-" + id.replace(/[^a-zA-Z0-9_-]/g, "") + "." + format;

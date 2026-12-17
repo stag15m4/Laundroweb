@@ -491,6 +491,8 @@ model RefundRequest {
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 
+  phoneLinks         RefundPhoneLink[]
+
   @@index([status])
 }
 
@@ -752,6 +754,7 @@ model PhoneMessage {
   reads           PhoneMessageRead[]
   notes           PhoneMessageNote[]
   evidence        PhoneEvidence?
+  refundLinks     RefundPhoneLink[]
 
   @@index([urgent, status, nextAttemptAt])
 }
@@ -1046,4 +1049,31 @@ model PhoneEvidence {
   manifest    String
   signature   Bytes
   publicKey   String
+}
+
+model RefundPhoneLink {
+  id          String        @id @default(cuid())
+  refundId    String
+  messageId   String
+  refund      RefundRequest @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  message     PhoneMessage  @relation(fields: [messageId], references: [id], onDelete: Restrict)
+  active      Boolean       @default(true)
+  events      RefundPhoneLinkEvent[]
+
+  @@unique([refundId, messageId])
+  @@index([messageId, active])
+  @@index([refundId, active])
+}
+
+// Append-only association audit history, including corrections.
+model RefundPhoneLinkEvent {
+  id        String          @id @default(cuid())
+  linkId    String
+  link      RefundPhoneLink @relation(fields: [linkId], references: [id], onDelete: Restrict)
+  action    String
+  actorId   String
+  actorName String
+  createdAt DateTime        @default(now())
+
+  @@index([linkId, createdAt])
 }

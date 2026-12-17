@@ -49,6 +49,7 @@ export type EvidenceSnapshot = {
     acknowledgedAt: Date | null; acknowledgedBy: string | null;
     resolvedAt: Date | null; resolvedBy: string | null;
     notes: { id: string; body: string; createdAt: Date; authorName: string; authorId: string | null }[];
+    refundLinks?: { refund: { id: string; customerName: string; machineLabel: string; issueDate: Date; description: string; transactionAmount: string; amountRequested: string; status: string; reviewNotes: string | null; reviewedAt: Date | null; reviewedBy: string | null }; events: { id: string; action: string; actorName: string; createdAt: Date }[] }[];
     attempts: { id: string; sequence: number; contactName: string; status: string; createdAt: Date; error: string | null }[];
   };
 };
@@ -79,6 +80,15 @@ export function evidenceText(s: EvidenceSnapshot) {
     "Source: " + val(m.triageSource), "Analyzed: " + when(m.triagedAt),
     "", "ACTION NOTES (as recorded at preservation)",
     ...(m.notes.length ? m.notes.flatMap(n => [when(n.createdAt) + " — " + n.authorName, n.body, ""]) : ["No notes recorded."]),
+    "", "LINKED REFUND REQUESTS (at preservation; not proof of payment)",
+    ...(m.refundLinks?.length ? m.refundLinks.flatMap(({refund: r, events}) => [
+      "Refund ID: " + r.id + " | Customer: " + r.customerName + " | Unit: " + r.machineLabel,
+      "Issue: " + when(r.issueDate) + " | Status: " + r.status,
+      "Amount paid: $" + r.transactionAmount + " | Requested: $" + r.amountRequested,
+      "Submitted description: " + r.description,
+      "Review: " + val(r.reviewNotes) + " | " + val(r.reviewedBy) + " | " + when(r.reviewedAt),
+      ...events.map(event => event.action + " — " + event.actorName + " — " + when(event.createdAt)), "",
+    ]) : ["No linked refund requests at preservation."]),
     "", "ALERT CALL HISTORY",
     ...(m.attempts.length ? m.attempts.map(a => when(a.createdAt) + " — #" + a.sequence + " " + a.contactName + ": " + a.status + (a.error ? " — " + a.error : "")) : ["No alert attempts."]),
     "", "This snapshot does not include changes made after preservation. Verify the audio against the SHA-256 in this report.",

@@ -292,3 +292,24 @@ guarantee of legal admissibility. The full signed ZIP should be kept with the ca
 even if WAV and PDF are attached individually. The README provides independent
 OpenSSL verification instructions and identifies limitations of the source
 recording, AI transcript, notes and post-export custody.
+
+
+### Refund request associations
+
+Open **Phone calls & history** on any refund request (including resolved or
+denied requests). The owner can explicitly link multiple incoming call records
+to a request, including resolved calls. Exact normalized caller numbers and
+customer names are suggestions only; they do not create links. Use the search
+or select a call from Phone Inbox to connect records even if their numbers
+differ. Phone Inbox shows the related requests and links back to the exact
+refund. Refunds show linked audio, transcript, timestamped notes and a direct
+caller history link. The relationship is many-to-many; correction is an
+unlink rather than deletion. Link/unlink events record the authenticated
+owner and timestamp. Staff can view but only owners can associate or unlink;
+association has no effect on refund decisions, approvals, alert read status
+or resolution. Public refund submission never exposes the phone data.
+
+New evidence snapshots include the active associated refund's submitted
+description, requested amount, review status/notes and association audit
+history as of preservation. This does not alter a previously preserved
+snapshot or establish that money was actually paid.

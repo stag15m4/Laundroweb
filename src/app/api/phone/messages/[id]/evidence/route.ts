@@ -27,6 +27,10 @@ export async function POST(request: Request, context: Context) {
     urgent: true, status: true, triageLevel: true, triageReason: true, triageSource: true, triagedAt: true,
     acknowledgedAt: true, acknowledgedBy: true, resolvedAt: true, resolvedBy: true,
     notes: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, body: true, createdAt: true, authorName: true, authorId: true } },
+    refundLinks: { where: { active: true }, orderBy: { id: "asc" }, select: {
+      refund: { select: { id: true, customerName: true, machineLabel: true, issueDate: true, description: true, transactionAmount: true, amountRequested: true, status: true, reviewNotes: true, reviewedAt: true, reviewedBy: true } },
+      events: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, action: true, actorName: true, createdAt: true } },
+    } },
     attempts: { orderBy: { sequence: "asc" }, select: { id: true, sequence: true, contactName: true, status: true, createdAt: true, error: true } },
   } });
   if (!m) return fail("Message not found.", 404);
@@ -47,7 +51,7 @@ export async function POST(request: Request, context: Context) {
   }
   const preservedAt = new Date();
   const snapshot: EvidenceSnapshot = { version: 1, preservedAt: preservedAt.toISOString(), signingKeyFingerprint: signing.fingerprint, preservedBy: { id: user.id, name: user.name },
-    audio: { filename: "voicemail.wav", bytes: audio.length, sha256: sha256(audio), source: "Twilio Recording resource (WAV)" }, message: m };
+    audio: { filename: "voicemail.wav", bytes: audio.length, sha256: sha256(audio), source: "Twilio Recording resource (WAV)" }, message: { ...m, refundLinks: m.refundLinks.map(link => ({ ...link, refund: { ...link.refund, transactionAmount: link.refund.transactionAmount.toString(), amountRequested: link.refund.amountRequested.toString() } })) } };
   const json = JSON.stringify(snapshot, null, 2);
   const reportText = evidenceText(snapshot);
   const reportPdf = evidencePdf(reportText);

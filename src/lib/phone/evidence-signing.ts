@@ -58,6 +58,8 @@ export function evidenceReadme(fingerprint: string) {
     "  The provider may have transformed the media before serving WAV.",
     "- call-notes.pdf: readable contemporaneous snapshot report with caller details,",
     "  provider IDs, timestamps, author-attributed notes, and the automated transcript.",
+    "  Any linked refund information is a snapshot of the request and review at",
+    "  preservation; it is not proof that a refund was paid.",
     "- call-notes.txt and metadata.json: exact UTF-8 report and structured snapshot.",
     "  These retain characters that may be escaped in the PDF.",
     "- SHA256SUMS.txt: SHA-256 digest of each original exported file, including",

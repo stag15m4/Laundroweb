@@ -1,6 +1,7 @@
 "use client";
 import { weekdays, legacyWeek, type OnCallDay } from "@/lib/phone/schedule";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PhoneEvidence } from "@/components/phone/PhoneEvidence";
 import { OutboundDialer } from "@/components/phone/OutboundDialer";
 import { PhoneCallNotes, type CallNote } from "@/components/phone/PhoneCallNotes";
 import { useSession } from "next-auth/react";
@@ -44,6 +45,7 @@ type Message = {
   caller: string;
   customerName: string | null;
   notes: CallNote[];
+  refundLinks?: { refund: { id: string; machineLabel: string; customerName: string; issueDate: string; amountRequested: string; status: string } }[];
   urgent: boolean;
   unread: boolean;
   triageLevel: string;
@@ -54,6 +56,7 @@ type Message = {
   transcriptionError: string | null;
   status: string;
   recordingSid: string | null;
+  evidence?: { preservedAt: string } | null;
   transcript: string | null;
   duration: number | null;
   createdAt: string;
@@ -84,9 +87,11 @@ export default function PhonePage() {
   const [filter, setFilter] = useState("active");
   const [searchText, setSearchText] = useState("");
   const [history, setHistory] = useState("");
+  const [exactMessage, setExactMessage] = useState("");
   const requestVersion = useRef(0);
-  const inboxUrl = "/api/phone/messages?" + new URLSearchParams({ filter, history });
+  const inboxUrl = "/api/phone/messages?" + new URLSearchParams({ filter, history, message: exactMessage });
   function showHistory(value: string) {
+    setExactMessage("");
     if (value.trim() !== history || filter !== "all") {
       requestVersion.current++;
       setMessages([]);
@@ -128,6 +133,13 @@ export default function PhonePage() {
       if (version === requestVersion.current) setLoading(false);
     }
   }, [inboxUrl]);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const message = query.get("message") || "";
+    const caller = query.get("history") || "";
+    if (message) { setExactMessage(message); setFilter("all"); }
+    else if (caller) { setHistory(caller); setSearchText(caller); setFilter("all"); }
+  }, []);
   useEffect(() => {
     setLoading(true);
     void loadInbox();
@@ -275,6 +287,7 @@ export default function PhonePage() {
             <Button type="submit" variant="outline">Find history</Button>
             {history && <Button type="button" variant="ghost" onClick={() => showHistory("")}>Clear search</Button>}
           </form>
+          {exactMessage && <Button variant="ghost" size="sm" onClick={() => { setExactMessage(""); setFilter("all"); }}>Show all messages</Button>}
           {history && <p className="text-sm text-gray-600">Caller history for {history}. Unnamed messages may belong to anyone using the same number.</p>}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2">
@@ -287,7 +300,7 @@ export default function PhonePage() {
                 <Button
                   key={value}
                   variant={filter === value ? "default" : "outline"}
-                  onClick={() => setFilter(value)}
+                  onClick={() => { setExactMessage(""); setFilter(value); }}
                 >
                   {label}
                 </Button>
@@ -315,6 +328,7 @@ export default function PhonePage() {
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">{message.customerName || "Name not recorded"} · {message.caller}</CardTitle>
                   <p className="text-xs text-gray-500">{date(message.createdAt)}</p>
+                  <a className="text-sm underline" href={"/dashboard/phone?message=" + encodeURIComponent(message.id)}>Open full call</a>
                 </CardHeader>
                 <CardContent>
                   {message.notes.length ? <ul className="space-y-2">{message.notes.map(note => (
@@ -323,6 +337,14 @@ export default function PhonePage() {
                       <p className="text-xs text-gray-500">{note.authorName} · {date(note.createdAt)}</p>
                     </li>
                   ))}</ul> : <p className="text-sm text-gray-500">No notes recorded.</p>}
+                  <div className="rounded-lg border p-3 space-y-2">
+                    <p className="font-medium text-sm">Refund requests</p>
+                    {message.refundLinks?.length ? <ul className="space-y-1">{message.refundLinks.map(({ refund }) => <li key={refund.id} className="text-sm">
+                      <a className="underline" href={"/dashboard/refunds?refund=" + encodeURIComponent(refund.id)}>{refund.customerName} · Unit {refund.machineLabel} · ${Number(refund.amountRequested).toFixed(2)} · {refund.status}</a>
+                    </li>)}</ul> : <p className="text-xs text-gray-500">No associated refund requests.</p>}
+                    {owner && <a className="underline text-sm" href={"/dashboard/refunds?call=" + encodeURIComponent(message.id)}>Associate refund request</a>}
+                  </div>
+                  {owner && <PhoneEvidence id={message.id} recordingSid={message.recordingSid} preservedAt={message.evidence?.preservedAt} onPreserved={loadInbox} />}
                 </CardContent>
               </Card>
             ) : (
@@ -457,6 +479,14 @@ export default function PhonePage() {
                     </details>
                   )}
                   <PhoneCallNotes messageId={message.id} customerName={message.customerName} notes={message.notes} onSaved={loadInbox} />
+                  <div className="rounded-lg border p-3 space-y-2">
+                    <p className="font-medium text-sm">Refund requests</p>
+                    {message.refundLinks?.length ? <ul className="space-y-1">{message.refundLinks.map(({ refund }) => <li key={refund.id} className="text-sm">
+                      <a className="underline" href={"/dashboard/refunds?refund=" + encodeURIComponent(refund.id)}>{refund.customerName} · Unit {refund.machineLabel} · ${Number(refund.amountRequested).toFixed(2)} · {refund.status}</a>
+                    </li>)}</ul> : <p className="text-xs text-gray-500">No associated refund requests.</p>}
+                    {owner && <a className="underline text-sm" href={"/dashboard/refunds?call=" + encodeURIComponent(message.id)}>Associate refund request</a>}
+                  </div>
+                  {owner && <PhoneEvidence id={message.id} recordingSid={message.recordingSid} preservedAt={message.evidence?.preservedAt} onPreserved={loadInbox} />}
                   {message.unread && <Button variant="ghost" disabled={busy === message.id} onClick={() => act(message.id, "read")}>Mark read</Button>}
                   {message.status !== "RESOLVED" && (
                     <div className="flex flex-wrap gap-2">

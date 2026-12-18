@@ -236,3 +236,80 @@ After deployment, live verification: call a separate test phone from the dialer,
 Phone Setup has a seven-day schedule, Sunday through Saturday. Each day can be Off, All day, or a time range. Save phone settings to apply changes; turning off Use weekly on-call schedule enables round-the-clock coverage. Times use America/New_York and follow DST. Overnight ranges belong to the starting day and continue into the next day even if that next day is Off. Clear the prior day's overnight shift too if no early-morning coverage is wanted. Existing daily coverage is preserved until edited; no weekend-off assumption is applied automatically.
 
 The worker uses saved weekly coverage when present, falling back to legacy daily hours for existing configurations. Routine messages never cause alert calls. Urgent service messages remain queued outside coverage and resume at the next scheduled period. Critical and uncertain/review messages retain their existing anytime alert behavior. Manual outbound calls remain available outside the schedule. This changes coverage hours, not contact rotation or assignment of different people to specific days.
+
+
+## Evidence preservation and UniFi Protect
+
+Owners can preserve a selected voicemail from any inbox entry (including resolved
+and customer-history results). Confirm **Preserve as Evidence** after saving
+the relevant action notes. Laundroweb retrieves the provider's unmodified WAV
+representation, checks the format and size, and stores an independent snapshot
+in the database with the SHA-256 digest, original metadata, transcript, AI
+summary and current signed-in staff action notes. The snapshot is fixed;
+later edits to live notes do not alter it. Repeat preservation is idempotent.
+The app has no archive update/delete API; the database restricts deletion of
+a referenced message. Database administrators still control the underlying
+storage, so this is not WORM storage or an independent digital signature.
+
+Download the ZIP for an entire package, or the WAV audio and PDF notes
+separately for UniFi Protect Case Manager. The ZIP also contains exact UTF-8
+notes and JSON metadata; the PDF represents unsupported font characters as
+Unicode escapes to avoid silently dropping them. Upload the supported files
+to the relevant UniFi case and verify playback and inclusion before closing
+the case. No direct UniFi upload API or automated confirmation is used.
+Only owner accounts can preserve or download. No automatic deletion of Twilio
+audio or Laundroweb records occurs when exporting. Keep an off-site backup
+of important evidence, and distinguish the automated transcript/summary
+from the source audio. UniFi's authenticity verification applies to its own
+supported exports, not the Laundroweb WAV digest.
+
+
+### Evidence signature configuration and verification
+
+Before deploying this feature generate a dedicated Ed25519 private key, store
+its PKCS#8 DER bytes as Base64 in the server-only Railway secret
+PHONE_EVIDENCE_SIGNING_KEY, and keep a secure backed-up copy. One possible
+offline setup is OpenSSL 3: use `openssl genpkey -algorithm ED25519 -out private.pem`,
+`openssl pkey -in private.pem -outform DER -out private.der`, then encode
+private.der to Base64 in a secure local environment without logging its value.
+Never place the private key in source control, the database, a client variable,
+or an evidence package. Securely transfer only the Base64 value into the
+Railway secret. Extract the corresponding public key with
+`openssl pkey -in private.pem -pubout -out signing-public-key.pem` and keep it
+independently with the evidence custodian (record its DER/SPKI SHA-256 before use).
+If the private key is missing or invalid, preservation fails explicitly; no
+unsigned record is marked preserved. Rotation must retain each old public key
+and its independently trusted fingerprint.
+
+Each archive is signed once over a SHA-256 manifest listing every actual file,
+including the WAV, the exact generated PDF, UTF-8 notes, metadata, public key
+and a plain-language README. The exact signed report and verification material
+are stored, not regenerated on download. The server verifies all digests and the
+signature before returning any archived file. The signature verifies content
+against the recorded public key; trust in that key requires a separately retained
+copy/fingerprint. It is not a trusted timestamp, independent custody log, or
+guarantee of legal admissibility. The full signed ZIP should be kept with the case
+even if WAV and PDF are attached individually. The README provides independent
+OpenSSL verification instructions and identifies limitations of the source
+recording, AI transcript, notes and post-export custody.
+
+
+### Refund request associations
+
+Open **Phone calls & history** on any refund request (including resolved or
+denied requests). The owner can explicitly link multiple incoming call records
+to a request, including resolved calls. Exact normalized caller numbers and
+customer names are suggestions only; they do not create links. Use the search
+or select a call from Phone Inbox to connect records even if their numbers
+differ. Phone Inbox shows the related requests and links back to the exact
+refund. Refunds show linked audio, transcript, timestamped notes and a direct
+caller history link. The relationship is many-to-many; correction is an
+unlink rather than deletion. Link/unlink events record the authenticated
+owner and timestamp. Staff can view but only owners can associate or unlink;
+association has no effect on refund decisions, approvals, alert read status
+or resolution. Public refund submission never exposes the phone data.
+
+New evidence snapshots include the active associated refund's submitted
+description, requested amount, review status/notes and association audit
+history as of preservation. This does not alter a previously preserved
+snapshot or establish that money was actually paid.

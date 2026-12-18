@@ -11,6 +11,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { RefundCallLinks } from "@/components/phone/RefundCallLinks";
+import { Input } from "@/components/ui/input";
 import { Undo2 } from "lucide-react";
 
 type RefundRequest = {
@@ -29,6 +31,7 @@ type RefundRequest = {
   reviewedBy: string | null;
   reviewedAt: string | null;
   createdAt: string;
+  _count?: { phoneLinks: number };
 };
 
 const STATUS_TABS = ["ALL", "PENDING", "APPROVED", "DENIED", "RESOLVED"] as const;
@@ -47,6 +50,9 @@ export default function RefundsPage() {
   const [requests, setRequests] = useState<RefundRequest[]>([]);
   const [tab, setTab] = useState<(typeof STATUS_TABS)[number]>("PENDING");
   const [loading, setLoading] = useState(true);
+  const [selectedCallId, setSelectedCallId] = useState("");
+  const [focusedRefundId, setFocusedRefundId] = useState("");
+  const [search, setSearch] = useState("");
 
   const [reviewTarget, setReviewTarget] = useState<RefundRequest | null>(null);
   const [reviewStatus, setReviewStatus] = useState<RefundRequest["status"]>("APPROVED");
@@ -62,12 +68,18 @@ export default function RefundsPage() {
   }
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const call = params.get("call") || "";
+    const refund = params.get("refund") || "";
+    setSelectedCallId(call);
+    setFocusedRefundId(refund);
+    if (call || refund) setTab("ALL");
     load();
   }, []);
 
   const filtered = useMemo(
-    () => (tab === "ALL" ? requests : requests.filter((r) => r.status === tab)),
-    [requests, tab]
+    () => requests.filter(r => (tab === "ALL" || r.status === tab) && (!focusedRefundId || r.id === focusedRefundId) && (!search.trim() || [r.customerName, r.customerPhone, r.machineLabel, r.description].some(value => value.toLowerCase().includes(search.trim().toLowerCase())))),
+    [requests, tab, focusedRefundId, search]
   );
 
   function openReview(request: RefundRequest) {
@@ -88,7 +100,7 @@ export default function RefundsPage() {
     setSaving(false);
     if (res.ok) {
       const updated = await res.json();
-      setRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      setRequests((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
       setReviewTarget(null);
     }
   }
@@ -121,6 +133,9 @@ export default function RefundsPage() {
           ))}
         </div>
 
+        {selectedCallId && <p className="text-sm rounded border p-3">Call selected from Phone Inbox. Open Phone calls &amp; history on the corresponding request to confirm the association.</p>}
+        {focusedRefundId && <Button variant="ghost" size="sm" onClick={() => setFocusedRefundId("")}>Show all refund requests</Button>}
+        <Input className="max-w-sm" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customer, number, machine or issue" aria-label="Search refunds" />
         {loading ? (
           <p className="text-sm text-gray-400">Loading…</p>
         ) : filtered.length === 0 ? (
@@ -160,6 +175,7 @@ export default function RefundsPage() {
                         {r.reviewedBy && ` — ${r.reviewedBy}`}
                       </p>
                     )}
+                    <RefundCallLinks refundId={r.id} owner={isOwner} selectedCallId={selectedCallId} linkedCount={r._count?.phoneLinks ?? 0} />
                   </div>
                   {isOwner && (
                     <Button variant="outline" size="sm" onClick={() => openReview(r)} className="flex-shrink-0">

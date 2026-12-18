@@ -25,6 +25,7 @@ export async function GET(req: NextRequest) {
   const requests = await prisma.refundRequest.findMany({
     where,
     orderBy: { createdAt: "desc" },
+    include: { _count: { select: { phoneLinks: { where: { active: true } } } } },
   });
   return NextResponse.json(requests);
 }

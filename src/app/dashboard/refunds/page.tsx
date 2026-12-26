@@ -11,9 +11,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { buildRefundVoucherPdf } from "@/lib/refund-voucher-pdf";
 import { RefundCallLinks } from "@/components/phone/RefundCallLinks";
 import { Input } from "@/components/ui/input";
-import { Undo2 } from "lucide-react";
+import { Undo2, Printer } from "lucide-react";
 
 type RefundRequest = {
   id: string;
@@ -81,6 +82,17 @@ export default function RefundsPage() {
     () => requests.filter(r => (tab === "ALL" || r.status === tab) && (!focusedRefundId || r.id === focusedRefundId) && (!search.trim() || [r.customerName, r.customerPhone, r.machineLabel, r.description].some(value => value.toLowerCase().includes(search.trim().toLowerCase())))),
     [requests, tab, focusedRefundId, search]
   );
+
+  const [printingId, setPrintingId] = useState<string | null>(null);
+
+  async function printVoucher(request: RefundRequest) {
+    setPrintingId(request.id);
+    try {
+      await buildRefundVoucherPdf(request);
+    } finally {
+      setPrintingId(null);
+    }
+  }
 
   function openReview(request: RefundRequest) {
     setReviewTarget(request);
@@ -177,11 +189,24 @@ export default function RefundsPage() {
                     )}
                     <RefundCallLinks refundId={r.id} owner={isOwner} selectedCallId={selectedCallId} linkedCount={r._count?.phoneLinks ?? 0} />
                   </div>
-                  {isOwner && (
-                    <Button variant="outline" size="sm" onClick={() => openReview(r)} className="flex-shrink-0">
-                      Review
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    {(r.status === "APPROVED" || r.status === "RESOLVED") && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => printVoucher(r)}
+                        disabled={printingId === r.id}
+                      >
+                        <Printer className="h-3.5 w-3.5 mr-1.5" />
+                        {printingId === r.id ? "Preparing\u2026" : "Print Voucher"}
+                      </Button>
+                    )}
+                    {isOwner && (
+                      <Button variant="outline" size="sm" onClick={() => openReview(r)}>
+                        Review
+                      </Button>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
             ))}

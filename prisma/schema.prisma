@@ -271,6 +271,7 @@ model CoinChangerLog {
 /// change, say) simply isn't subtracted and stays as cash on hand; there's
 /// no separate "held back" field because nothing needs to track it.
 model CashDeposit {
+  bankSourceKey String? @unique
   id          String   @id @default(cuid())
   date        DateTime
   amount      Decimal  @db.Decimal(10, 2)

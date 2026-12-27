@@ -42,6 +42,8 @@ import {
   inRange,
   invoiceInRange,
   formatRangeLabel,
+  elapsedRange,
+  matchElapsed,
 } from "@/lib/report-periods";
 
 type Turns = {
@@ -197,6 +199,13 @@ export default function ReportsPage() {
   }, [periodType]);
 
   const currentRange = getPeriodRange(periodType, anchor);
+  const today = useMemo(() => new Date(businessDay() + "T12:00:00"), []);
+  // When the viewed period is still in progress (e.g. this month, 27 days
+  // in), a preset comparison period is cut down to the same elapsed slice
+  // -- prior month's 1st-27th, not its 1st-30th -- so a partial current
+  // period isn't read as a decline against a complete one.
+  const elapsedCurrent = elapsedRange(currentRange, today);
+  const periodInProgress = elapsedCurrent.end.getTime() < currentRange.end.getTime();
   const compareRange: DateRange | null = useMemo(() => {
     if (compareKey === "custom") {
       if (!customRange.start || !customRange.end) return null;
@@ -205,8 +214,11 @@ export default function ReportsPage() {
       end.setDate(end.getDate() + 1); // the picked end day is inclusive
       return { start, end };
     }
-    return comparisonOptions.find((o) => o.key === compareKey)?.range ?? null;
-  }, [compareKey, customRange, comparisonOptions]);
+    const preset = comparisonOptions.find((o) => o.key === compareKey)?.range ?? null;
+    if (!preset || !periodInProgress) return preset;
+    return matchElapsed(preset, elapsedCurrent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compareKey, customRange, comparisonOptions, periodInProgress, elapsedCurrent]);
 
   const currentMetrics = computeMetrics(currentRange, revenue, expenses, utilities, deposits, cards);
   const allocatedCards = useMemo(() => allocateCardReceipts(revenue, cards), [revenue, cards]);
@@ -228,7 +240,8 @@ export default function ReportsPage() {
   const compareLabel =
     compareKey === "custom" && compareRange
       ? formatRangeLabel(compareRange)
-      : comparisonOptions.find((o) => o.key === compareKey)?.label ?? "Compare";
+      : (comparisonOptions.find((o) => o.key === compareKey)?.label ?? "Compare") +
+        (periodInProgress ? " (to date)" : "");
 
   const periodUtilities = utilities.filter((u) => invoiceInRange(u.billingPeriodEnd, currentRange));
   const periodUtilitiesTotal = moneySum(periodUtilities.map(u => u.cost));

@@ -16,6 +16,7 @@ import {
   format,
   getDaysInMonth,
   isSameYear,
+  differenceInCalendarDays,
 } from "date-fns";
 
 export type PeriodType = "day" | "week" | "month" | "year";
@@ -152,6 +153,32 @@ export function getChartBuckets(type: PeriodType, anchor: Date): Bucket[] {
         return { label: format(month, "MMM"), range: { start: month, end: addMonths(month, 1) } };
       });
   }
+}
+
+/**
+ * Slices `range` down to what's elapsed so far, when `range` is the period
+ * containing `today` and hasn't finished yet (e.g. "this month" on the
+ * 27th). Returns `range` unchanged for a period that's already over --
+ * or, for one that's entirely in the future, since there's nothing to slice.
+ */
+export function elapsedRange(range: DateRange, today: Date): DateRange {
+  const tomorrow = addDays(startOfDay(today), 1);
+  if (tomorrow >= range.end || tomorrow <= range.start) return range;
+  return { start: range.start, end: tomorrow };
+}
+
+/**
+ * Truncates `range` to the same elapsed duration as `reference` (both
+ * measured from their own start), so a comparison period gets cut down to
+ * match an in-progress current one -- e.g. prior month's 1st-27th instead
+ * of its 1st-30th, when the current month is only 27 days in. A reference
+ * shorter than `range` itself (e.g. comparing against a 28-day February)
+ * leaves `range` alone rather than extending it.
+ */
+export function matchElapsed(range: DateRange, reference: DateRange): DateRange {
+  const elapsedDays = differenceInCalendarDays(reference.end, reference.start);
+  const matchedEnd = addDays(range.start, elapsedDays);
+  return { start: range.start, end: matchedEnd < range.end ? matchedEnd : range.end };
 }
 
 export function inRange(date: Date | string, range: DateRange): boolean {

@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { businessDay } from "@/lib/business-calendar";
 import { moneySum } from "@/lib/money";
 import { allocateCardReceipts, summarizeCardAllocation, machineType } from "@/lib/card-allocation";
-import { computeMetrics, sumInRange, reportRevenue, postedCardReceipts, type RevenueEntry, type UtilityBill, type Expense, type CashDeposit, type ChangerLog, type CardReceipt, type Metrics } from "@/lib/revenue-reports";
+import { computeMetrics, sumInRange, reportRevenue, postedCardReceipts, utilityBillsInRange, type RevenueEntry, type UtilityBill, type Expense, type CashDeposit, type ChangerLog, type CardReceipt, type Metrics } from "@/lib/revenue-reports";
 import { formatCurrency } from "@/lib/utils";
 import {
   BarChart,
@@ -254,7 +254,7 @@ export default function ReportsPage() {
       ? formatRangeLabel(compareRange)
       : comparisonOptions.find((o) => o.key === compareKey)?.label ?? "Compare";
 
-  const periodUtilities = utilities.filter((u) => invoiceInRange(u.billingPeriodEnd, currentRange));
+  const periodUtilities = utilityBillsInRange(utilities, currentRange);
   const periodUtilitiesTotal = moneySum(periodUtilities.map(u => u.cost));
   const periodExpenses = expenses.filter((e) => invoiceInRange(e.date, currentRange));
   const periodExpensesTotal = moneySum(periodExpenses.map(e => e.amount));
@@ -347,6 +347,7 @@ export default function ReportsPage() {
                 </div>
               ))}
             </div>
+            <p className="px-6 py-3 text-xs text-gray-500">Utilities include bills due in the selected period, even if not yet paid; bills without due dates use the service period end. Net profit reflects these budgeted costs.</p>
           </CardContent>
         </Card>
 
@@ -570,7 +571,7 @@ export default function ReportsPage() {
                 </div>
               )}
               {periodUtilitiesTotal === 0 && (
-                <p className="text-sm text-gray-400 py-4 text-center">No utility bills in this period.</p>
+                <p className="text-sm text-gray-400 py-4 text-center">No utility bills due in this period.</p>
               )}
             </CardContent>
           </Card>

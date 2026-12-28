@@ -149,7 +149,14 @@ export default function ReportsPage() {
 
   const [periodType, setPeriodType] = useState<PeriodType>("month");
   const [anchor, setAnchor] = useState(() => new Date(businessDay() + "T12:00:00"));
-  const [compareKey, setCompareKey] = useState("prior-month");
+  const [compareKey, setCompareKey] = useState(() => {
+    // Default to the "to date" pacing view when the page first loads on an
+    // in-progress month (the common case); falls back to the full-period
+    // comparison otherwise. Either stays one click away in the picker.
+    const anchorNow = new Date(businessDay() + "T12:00:00");
+    const range = getPeriodRange("month", anchorNow);
+    return elapsedRange(range, anchorNow).end.getTime() < range.end.getTime() ? "prior-month-to-date" : "prior-month";
+  });
   const [customRange, setCustomRange] = useState<{ start: string; end: string }>({ start: "", end: "" });
   const [comparePickerOpen, setComparePickerOpen] = useState(false);
   const [dateJumpOpen, setDateJumpOpen] = useState(false);
@@ -185,27 +192,35 @@ export default function ReportsPage() {
     }).catch(error => setLoadError(error instanceof Error ? error.message : "Could not load reports. Please refresh."));
   }, []);
 
+  const currentRange = getPeriodRange(periodType, anchor);
+  const today = useMemo(() => new Date(businessDay() + "T12:00:00"), []);
+  const elapsedCurrent = elapsedRange(currentRange, today);
+  const periodInProgress = elapsedCurrent.end.getTime() < currentRange.end.getTime();
+
   // Switching period type keeps the same comparison *shape* where it still
   // makes sense (e.g. "prior year" exists for every type); otherwise falls
   // back to that type's first option rather than carrying over a key (say
-  // "4-weeks-prior") that type no longer offers.
-  const comparisonOptions = useMemo(() => getComparisonOptions(periodType, anchor), [periodType, anchor]);
+  // "4-weeks-prior") that type no longer offers. When the viewed period is
+  // still in progress (e.g. this month, 27 days in), each full-period preset
+  // (prior month, prior year, etc.) gets a "to date" sibling cut down to the
+  // same elapsed slice -- prior month's 1st-27th, not its 1st-30th -- so a
+  // partial current period can be compared like-for-like without losing the
+  // ability to see the full prior period too.
+  const comparisonOptions = useMemo(() => {
+    const base = getComparisonOptions(periodType, anchor);
+    if (!periodInProgress) return base;
+    return base.flatMap((o) => [
+      { key: `${o.key}-to-date`, label: `${o.label} (to date)`, range: matchElapsed(o.range, elapsedCurrent) },
+      o,
+    ]);
+  }, [periodType, anchor, periodInProgress, elapsedCurrent]);
   useEffect(() => {
     if (compareKey === "custom") return;
     if (!comparisonOptions.some((o) => o.key === compareKey)) {
       setCompareKey(comparisonOptions[0].key);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [periodType]);
+  }, [compareKey, comparisonOptions]);
 
-  const currentRange = getPeriodRange(periodType, anchor);
-  const today = useMemo(() => new Date(businessDay() + "T12:00:00"), []);
-  // When the viewed period is still in progress (e.g. this month, 27 days
-  // in), a preset comparison period is cut down to the same elapsed slice
-  // -- prior month's 1st-27th, not its 1st-30th -- so a partial current
-  // period isn't read as a decline against a complete one.
-  const elapsedCurrent = elapsedRange(currentRange, today);
-  const periodInProgress = elapsedCurrent.end.getTime() < currentRange.end.getTime();
   const compareRange: DateRange | null = useMemo(() => {
     if (compareKey === "custom") {
       if (!customRange.start || !customRange.end) return null;
@@ -214,11 +229,8 @@ export default function ReportsPage() {
       end.setDate(end.getDate() + 1); // the picked end day is inclusive
       return { start, end };
     }
-    const preset = comparisonOptions.find((o) => o.key === compareKey)?.range ?? null;
-    if (!preset || !periodInProgress) return preset;
-    return matchElapsed(preset, elapsedCurrent);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [compareKey, customRange, comparisonOptions, periodInProgress, elapsedCurrent]);
+    return comparisonOptions.find((o) => o.key === compareKey)?.range ?? null;
+  }, [compareKey, customRange, comparisonOptions]);
 
   const currentMetrics = computeMetrics(currentRange, revenue, expenses, utilities, deposits, cards);
   const allocatedCards = useMemo(() => allocateCardReceipts(revenue, cards), [revenue, cards]);
@@ -240,8 +252,7 @@ export default function ReportsPage() {
   const compareLabel =
     compareKey === "custom" && compareRange
       ? formatRangeLabel(compareRange)
-      : (comparisonOptions.find((o) => o.key === compareKey)?.label ?? "Compare") +
-        (periodInProgress ? " (to date)" : "");
+      : comparisonOptions.find((o) => o.key === compareKey)?.label ?? "Compare";
 
   const periodUtilities = utilities.filter((u) => invoiceInRange(u.billingPeriodEnd, currentRange));
   const periodUtilitiesTotal = moneySum(periodUtilities.map(u => u.cost));
@@ -615,7 +626,7 @@ export default function ReportsPage() {
                 }`}
               >
                 <span>{o.label}</span>
-                <span className="text-gray-400">{format(o.range.start, "MMM d, yyyy")}</span>
+                <span className="text-gray-400">{formatRangeLabel(o.range)}</span>
               </button>
             ))}
             <button

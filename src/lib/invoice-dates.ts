@@ -7,7 +7,7 @@ export function invoiceDay(value: Date | string) {
   return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : businessDay(value);
 }
 
-export function invoiceRangeWhere(field: "date" | "billingPeriodEnd", start: Date, end: Date) {
+export function invoiceRangeWhere(field: "date" | "billingPeriodEnd" | "dueDate", start: Date, end: Date) {
   const firstMidnight = new Date(businessDay(start) + "T00:00:00Z");
   const lastMidnight = new Date(businessDay(end) + "T00:00:00Z");
   return { OR: [
@@ -22,4 +22,20 @@ export function invoiceFilter(field: "date" | "billingPeriodEnd", range?: { gte?
   if (range.gte) return { OR: [{ [field]: range }, { [field]: new Date(businessDay(range.gte) + "T00:00:00Z") }] };
   if (range.lt) return { [field]: { ...range, not: new Date(businessDay(range.lt) + "T00:00:00Z") } };
   return { [field]: range };
+}
+
+/** Financial reports budget bills when due, not when the service was used.
+ * Keep undated legacy bills in their service-end period rather than dropping them. */
+export function utilityReportingDate<T extends Date | string>(bill: { dueDate?: T | null; billingPeriodEnd: T }): T {
+  return bill.dueDate ?? bill.billingPeriodEnd;
+}
+
+/** Server-side equivalent of utilityReportingDate + invoiceInRange. */
+export function utilityReportingRangeWhere(start: Date, end: Date) {
+  return {
+    OR: [
+      invoiceRangeWhere("dueDate", start, end),
+      { AND: [{ dueDate: null }, invoiceRangeWhere("billingPeriodEnd", start, end)] },
+    ],
+  };
 }

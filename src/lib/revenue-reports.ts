@@ -1,9 +1,10 @@
 import { moneySum } from "./money";
+import { utilityReportingDate } from "./invoice-dates";
 import { inRange, invoiceInRange, type DateRange } from "./report-periods";
 import { reportPeriodFromId } from "./fascardReportPeriods";
 
 export type RevenueEntry = { id: string; date: string; amount: string; source: string; collectionId: string | null; machineType?: string | null; machine?: { type?: string | null } | null };
-export type UtilityBill = { type: string; billingPeriodEnd: string; cost: string; usageAmount: string };
+export type UtilityBill = { type: string; billingPeriodEnd: string; dueDate?: string | null; cost: string; usageAmount: string };
 export type Expense = { date: string; amount: string; category: string };
 export type CashDeposit = { date: string; amount: string };
 export type ChangerLog = { date: string; amount: string };
@@ -23,6 +24,10 @@ export function postedCardReceipts(deposits: CardDeposit[]): CardReceipt[] {
 
 export function sumInRange(records: { date: string; amount: string | number }[], range: DateRange): number {
   return moneySum(records.filter((r) => inRange(r.date, range)).map(r => r.amount));
+}
+
+export function utilityBillsInRange(utilities: UtilityBill[], range: DateRange): UtilityBill[] {
+  return utilities.filter(u => invoiceInRange(utilityReportingDate(u), range));
 }
 
 export type Metrics = {
@@ -54,7 +59,7 @@ export function computeMetrics(
   const cardRevenue = moneySum([postedTotal, ...inPeriod.filter(r => r.source === "CARD").map(r => r.amount)]);
   const vendingRevenue = moneySum(inPeriod.filter(r => r.source === "VENDING").map(r => r.amount));
   const expensesTotal = moneySum(expenses.filter(e => invoiceInRange(e.date, range)).map(e => e.amount));
-  const utilitiesTotal = moneySum(utilities.filter(u => invoiceInRange(u.billingPeriodEnd, range)).map(u => u.cost));
+  const utilitiesTotal = moneySum(utilityBillsInRange(utilities, range).map(u => u.cost));
   const depositsTotal = sumInRange(deposits, range);
 
   const collections = inPeriod.filter(r => !["WDF", "LINEN"].includes(r.source));

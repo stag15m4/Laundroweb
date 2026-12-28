@@ -1,4 +1,4 @@
-import { invoiceRangeWhere } from "@/lib/invoice-dates";
+import { invoiceRangeWhere, utilityReportingRangeWhere } from "@/lib/invoice-dates";
 import { serviceReceipts } from "@/lib/service-receipts";
 import { businessDay, businessMonthRange } from "@/lib/business-calendar";
 import { moneySum } from "@/lib/money";
@@ -40,12 +40,12 @@ export async function GET(req: NextRequest) {
       _sum: { amount: true },
     }),
     prisma.utilityBill.aggregate({
-      where: invoiceRangeWhere("billingPeriodEnd", start, end),
+      where: utilityReportingRangeWhere(start, end),
       _sum: { cost: true },
     }),
     prisma.utilityBill.groupBy({
       by: ["type"],
-      where: invoiceRangeWhere("billingPeriodEnd", start, end),
+      where: utilityReportingRangeWhere(start, end),
       _sum: { cost: true },
     }),
     prisma.expense.aggregate({
@@ -83,6 +83,7 @@ export async function GET(req: NextRequest) {
     },
     utilities: {
       total: utilities,
+      dateBasis: "dueDate, falling back to billingPeriodEnd when absent; includes unpaid bills due within the month",
       byType: Object.fromEntries(
         utilByType.map(u => [u.type, Number(u._sum.cost ?? 0)])
       ),

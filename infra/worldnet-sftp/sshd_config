@@ -1,0 +1,25 @@
+Port 2222
+HostKey /data/hostkeys/ssh_host_rsa_key
+UsePAM no
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+AllowUsers worldnet
+StrictModes yes
+DisableForwarding yes
+PermitTTY no
+PermitUserEnvironment no
+PermitUserRC no
+X11Forwarding no
+LoginGraceTime 30
+MaxAuthTries 3
+MaxSessions 2
+ClientAliveInterval 60
+ClientAliveCountMax 3
+LogLevel VERBOSE
+Subsystem sftp internal-sftp
+ChrootDirectory /data/jail
+ForceCommand internal-sftp -d /incoming -u 0077

@@ -1,0 +1,5 @@
+# Worldnet SFTP receiver
+
+Standalone, key-only OpenSSH report receiver. Deploy this directory as a separate Railway service, with a dedicated volume at /data and TCP forwarding to container port 2222. Do not add database credentials or connect a public HTTP domain. The only allowed account is worldnet, limited to SFTP in /data/jail; its writable directory is /incoming. Host RSA private key stays in the root-only persistent volume. WORLDNET_PUBLIC_KEY is the dedicated Worldnet client public key (not the SSH private key). The receiver denies all logins until the key has been configured. Confirm the exact Known Host syntax with Worldnet if the standard OpenSSH known_hosts line is rejected; do not disable host key validation.
+
+No revenue integration is implemented here. The incoming directory is a staging inbox, not immutable storage. Archive and validate completed uploads before importing, prevent duplicates, and test with real reports before enabling any posting. Keep the dedicated client private key in the merchant portal and a secure owner-controlled location, never in this repository or Railway.

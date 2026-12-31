@@ -75,3 +75,82 @@ test("a single bill or noncomparable units cannot be treated as normal", () => {
   assert.equal(gas.length, 2);
   assert.ok(gas.every(s => compareUsage(s, today)?.baselineDaily === null));
 });
+
+import { evaluateUtility, type UtilityReview } from "../src/lib/utility-investigations";
+import { matchedSewerCost } from "../src/lib/utility-analytics";
+const monthly = (values: number[], overrides: Partial<AnalyticsBill> = {}) => values.map((daily, i) => {
+  const start = new Date(Date.UTC(2026, 4 + i, 1)).toISOString().slice(0, 10);
+  const end = new Date(Date.UTC(2026, 5 + i, 1)).toISOString().slice(0, 10);
+  const days = (Date.parse(end) - Date.parse(start)) / 86400000;
+  return bill("m" + i, start, end, daily * days, overrides);
+});
+const evaluate = (bills: AnalyticsBill[], reviews: UtilityReview[] = [], day = "2026-12-01") =>
+  evaluateUtility(utilitySeries(bills, null, day)[0], reviews, day);
+function review(bills: AnalyticsBill[], index: number, decision: string): UtilityReview {
+  const p = billPoint(bills[index])!;
+  return { id: "r" + index, billId: p.id, version: p.version, decision, note: null, createdAt: "2026-12-01T15:00:00Z" };
+}
+test("startup outlier and one subsequent bill do not create a false investigation", () => {
+  const e = evaluate(monthly([0.32, 40]), [], "2026-07-02");
+  assert.equal(e.current, null);
+  assert.equal(e.findings.length, 0);
+  assert.equal(e.baselineReady, false);
+  assert.equal(evaluate(monthly([0.32, 40, 41]), [], "2026-08-02").baselineReady, true);
+});
+test("persistent increases stay one open episode and cannot contaminate baseline", () => {
+  const b = monthly([100, 101, 160, 175, 170], { type: "GAS", usageUnit: "Therm" });
+  const e = evaluate(b, [], "2026-10-03");
+  assert.equal(e.findings.length, 1);
+  assert.equal(e.current?.first.id, "m2");
+  assert.equal(e.current?.latest.id, "m4");
+  assert.ok(e.current!.baselineDaily < 102);
+});
+test("subsequent normal complete bill automatically closes and archives exception", () => {
+  const e = evaluate(monthly([100, 100, 160, 170, 102]), [], "2026-10-02");
+  assert.equal(e.current, null);
+  assert.equal(e.findings[0].status, "normalized");
+  assert.equal(e.findings[0].closedBy?.id, "m4");
+});
+test("a stale unresolved finding is not current and not falsely resolved", () => {
+  const e = evaluate(monthly([100, 100, 160]), [], "2026-10-01");
+  assert.equal(e.current, null);
+  assert.equal(e.needsBill, true);
+  assert.equal(e.findings[0].status, "open");
+});
+test("owner accepts changed operations, new baseline persists, reopening and bill edits invalidate decision", () => {
+  const b = monthly([100, 100, 160, 162]);
+  const r = review(b, 2, "NORMAL");
+  const e = evaluate(b, [r], "2026-09-02");
+  assert.equal(e.findings[0].status, "reviewed");
+  assert.equal(e.current, null);
+  assert.equal(e.comparison?.baselineDaily, 160);
+  const reopened = { ...r, decision: "REOPEN", id: "later", createdAt: "2026-12-02T15:00:00Z" };
+  assert.equal(evaluate(b, [r, reopened], "2026-09-02").current?.latest.id, "m3");
+  const corrected = b.map((x, i) => i === 2 ? { ...x, usageAmount: Number(x.usageAmount) + 100 } : x);
+  assert.equal(evaluate(corrected, [r], "2026-09-02").current?.latest.id, "m3");
+});
+test("repair or exclusion closes episode without accepting high usage as normal", () => {
+  const b = monthly([100, 100, 150, 155]);
+  for (const decision of ["REPAIRED", "EXCLUDE"]) {
+    const e = evaluate(b, [review(b, 2, decision)], "2026-09-02");
+    assert.equal(e.findings[0].status, "reviewed");
+    assert.equal(e.current?.first.id, "m3");
+    assert.equal(e.current?.baselineDaily, 100);
+  }
+});
+test("partial periods cannot close an investigation or train a baseline", () => {
+  const b = [...monthly([100, 100, 150]), bill("partial", "2026-08-01", "2026-08-05", 400)];
+  const e = evaluate(b, [], "2026-08-08");
+  assert.equal(e.current, null);
+  assert.equal(e.needsBill, true);
+  assert.equal(e.findings[0].status, "open");
+});
+test("Clinton provider alias only reconciles matching nonempty accounts; sewer is matched cost, not consumption", () => {
+  const b = monthly([100, 101], { provider: "City of Clinton" });
+  b[0].provider = "Town of Clinton";
+  const sewer = { ...b[1], id: "sewer", type: "SEWER", cost: 46 };
+  assert.equal(utilitySeries([...b, sewer], null, today).filter(s => s.type === "WATER").length, 1);
+  assert.equal(matchedSewerCost([...b, sewer], b[1].id), 46);
+  assert.equal(matchedSewerCost([...b, { ...sewer, accountNumber: "different" }], b[1].id), null);
+  assert.equal(utilitySeries(b.map(x => ({ ...x, accountNumber: null })), null, today).length, 2);
+});

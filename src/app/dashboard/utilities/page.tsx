@@ -200,7 +200,7 @@ export default function UtilitiesPage() {
 
   return (
     <div>
-      <Header title="Utilities" description="Consumption, efficiency, leak screening and utility bills">
+      <Header title="Utilities" description="Consumption, efficiency and utility bills">
         {isOwner && <Button onClick={openAdd}>
           <Plus className="h-4 w-4 mr-2" />
           Add Bill

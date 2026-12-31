@@ -87,6 +87,9 @@ jobs:
       - name: Service agreement and PDF tests
         run: node --import tsx --test tests/service-agreement.test.ts
 
+      - name: Utility consumption and anomaly tests
+        run: node --import tsx --test tests/utility-analytics.test.ts
+
       - name: Build
         run: npm run build
 

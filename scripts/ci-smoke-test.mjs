@@ -244,6 +244,51 @@ async function main() {
   await agreementSmoke({ base: BASE, ownerHeaders, staffHeaders: { cookie: staff.cookie, "Content-Type": "application/json", Origin: BASE }, check });
   await serviceTaxSmoke({ base: BASE, ownerHeaders, staffHeaders: { cookie: staff.cookie, "Content-Type": "application/json", Origin: BASE }, check });
 
+
+  console.log("\nUtility analytics and owner review:");
+  const reviewUrl = `${BASE}/api/utilities/reviews`;
+  const analyticsUrl = `${BASE}/api/alfred/utility-analytics`;
+  const alfredHeaders = { "X-Alfred-Token": process.env.ALFRED_SERVICE_TOKEN };
+  check("utility reviews deny anonymous and staff", (await fetch(reviewUrl)).status === 403 &&
+    (await fetch(reviewUrl, { headers: { cookie: staff.cookie } })).status === 403);
+  check("Alfred utility analytics rejects missing and wrong token", (await fetch(analyticsUrl)).status === 401 &&
+    (await fetch(analyticsUrl, { headers: { "X-Alfred-Token": "wrong" } })).status === 401);
+  check("Alfred utility analytics validates requested type", (await fetch(analyticsUrl + "?type=SEWER", { headers: alfredHeaders })).status === 400);
+  const utilityAccount = randomUUID();
+  const utilityDay = offset => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
+  const utilityInputs = [3000, 3000, 4800].map((usageAmount, i) => ({
+    type: "WATER", provider: "CI utility analytics", accountNumber: utilityAccount, usageUnit: "gal",
+    billingPeriodStart: utilityDay(93 - 30 * i), billingPeriodEnd: utilityDay(63 - 30 * i),
+    cost: 100, usageAmount,
+  }));
+  const utilityBills = [];
+  for (const input of utilityInputs) {
+    const res = await fetch(`${BASE}/api/utilities`, {method: "POST", headers: ownerHeaders, body: JSON.stringify(input)});
+    check("utility fixture bill saved", res.status === 201);
+    utilityBills.push(await res.json());
+  }
+  const getUtilityAnalysis = async () => {
+    const response = await fetch(analyticsUrl, { headers: alfredHeaders });
+    const body = await response.json();
+    check("Alfred analytics returns a readable response", response.status === 200 && typeof body.message === "string");
+    return body.series?.find(s => s.provider === "CI utility analytics" && s.accountSuffix === utilityAccount.slice(-4));
+  };
+  const initialUtility = await getUtilityAnalysis();
+  check("Alfred sees current consumption exception from same evaluator", initialUtility?.currentException?.latest?.id === utilityBills[2]?.id);
+  const u = utilityInputs[2];
+  const utilityReview = { billId: utilityBills[2]?.id, version: JSON.stringify([u.type, u.provider, u.accountNumber, u.billingPeriodStart, u.billingPeriodEnd, u.usageAmount, u.usageUnit]), decision: "NORMAL", note: "CI verified changed operations" };
+  const postReview = (body, headers = ownerHeaders) => fetch(reviewUrl, { method: "POST", headers, body: JSON.stringify(body) });
+  check("Alfred token alone cannot close an investigation", (await postReview(utilityReview, {...alfredHeaders, "Content-Type":"application/json", Origin: BASE})).status === 403);
+  check("staff cannot close an investigation", (await postReview(utilityReview, {cookie:staff.cookie, "Content-Type":"application/json", Origin:BASE})).status === 403);
+  check("cross-origin review is blocked", (await postReview(utilityReview, {...ownerHeaders, Origin:"https://other.example"})).status === 403);
+  check("edited bill version is rejected", (await postReview({...utilityReview, version:"stale"})).status === 409);
+  check("owner review is saved", (await postReview(utilityReview)).status === 201);
+  const reviewedUtility = await getUtilityAnalysis();
+  check("Alfred sees closed investigation and owner explanation", reviewedUtility?.currentException === null &&
+    reviewedUtility?.investigationHistory?.at(-1)?.status === "reviewed" && reviewedUtility?.latestReview?.note === utilityReview.note);
+  const reviewList = await (await fetch(reviewUrl, { headers: ownerHeaders })).json();
+  check("owner review persists across reload", reviewList.some(r => r.billId === utilityReview.billId && r.decision === "NORMAL"));
+
   console.log("\nRepeated failures lock the account:");
   for (let i = 0; i < 5; i++) {
     await attemptLogin(STAFF_EMAIL, `wrong-${i}`);

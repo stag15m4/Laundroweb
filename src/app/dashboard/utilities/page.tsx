@@ -10,8 +10,11 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 import { UTILITY_UNITS } from "@/lib/utility-units";
+import { UtilityAnalytics } from "@/components/utilities/UtilityAnalytics";
+import { invoiceDay, utilityReportingDate } from "@/lib/invoice-dates";
+import { useSession } from "next-auth/react";
 import { Plus, Zap, Droplets, Flame, Trash2, Pencil } from "lucide-react";
 import { format, addMonths } from "date-fns";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
@@ -57,8 +60,9 @@ const emptyForm = {
  * the day for anyone west of UTC.
  */
 function toDateInput(iso: string | null): string {
-  return iso ? iso.slice(0, 10) : "";
+  return iso ? invoiceDay(iso) : "";
 }
+function formatBillDate(value: string) { return format(new Date(invoiceDay(value) + "T12:00:00"), "MMM d, yyyy"); }
 
 /** Same calendar date, n months later. Noon sidesteps DST edges. */
 function shiftMonths(dateInput: string, months: number): string {
@@ -101,7 +105,11 @@ function carryForward(type: string, bills: UtilityBill[]) {
 }
 
 export default function UtilitiesPage() {
+  const { data: session } = useSession();
+  const isOwner = (session?.user as { role?: string } | undefined)?.role === "OWNER";
   const [bills, setBills] = useState<UtilityBill[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<UtilityBill | null>(null);
@@ -136,16 +144,8 @@ export default function UtilitiesPage() {
   }
 
   useEffect(() => {
-    fetch("/api/utilities").then((r) => r.json()).then(setBills);
+    fetch("/api/utilities").then(async r => { if (!r.ok) throw new Error("Could not load utility bills."); return r.json(); }).then(data => { setBills(data); setLoaded(true); }).catch(() => setLoadError("Could not load utility bills. Refresh to retry."));
   }, []);
-
-  const totals = bills.reduce(
-    (acc, b) => {
-      acc[b.type] = (acc[b.type] ?? 0) + Number(b.cost);
-      return acc;
-    },
-    {} as Record<string, number>
-  );
 
   const chartData = (() => {
     // Keyed by yyyy-MM so months sort chronologically. Bills arrive
@@ -154,7 +154,7 @@ export default function UtilitiesPage() {
     // months instead of the most recent twelve.
     const byMonth: Record<string, Record<string, number>> = {};
     for (const b of bills) {
-      const key = b.billingPeriodEnd.slice(0, 7);
+      const key = invoiceDay(utilityReportingDate(b)).slice(0, 7);
       if (!byMonth[key]) byMonth[key] = {};
       byMonth[key][b.type] = (byMonth[key][b.type] ?? 0) + Number(b.cost);
     }
@@ -200,11 +200,11 @@ export default function UtilitiesPage() {
 
   return (
     <div>
-      <Header title="Utilities" description="Electric, water, gas, and sewer bills with usage tracking">
-        <Button onClick={openAdd}>
+      <Header title="Utilities" description="Consumption, efficiency, leak screening and utility bills">
+        {isOwner && <Button onClick={openAdd}>
           <Plus className="h-4 w-4 mr-2" />
           Add Bill
-        </Button>
+        </Button>}
       </Header>
 
       <PageTabs tabs={[
@@ -302,28 +302,14 @@ export default function UtilitiesPage() {
       </Dialog>
 
       <div className="p-6 space-y-6">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {(["ELECTRIC", "WATER", "GAS", "SEWER"] as const).map((type) => {
-            const Icon = typeIcons[type];
-            return (
-              <Card key={type}>
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Icon className={`h-4 w-4 ${typeColors[type]}`} />
-                    <span className="text-sm font-medium text-gray-600">{type}</span>
-                  </div>
-                  <p className="text-xl font-bold">{formatCurrency(totals[type] ?? 0)}</p>
-                  <p className="text-xs text-gray-400">all time</p>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+        {loadError && <p role="alert" className="text-sm text-red-700">{loadError}</p>}
+        {!loaded && !loadError && <p className="text-sm text-gray-500">Loading utility bills…</p>}
+        {loaded && isOwner && <UtilityAnalytics bills={bills} />}
 
         {chartData.length > 0 && (
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Monthly Utility Costs</CardTitle>
+              <CardTitle className="text-base">Utility costs by due month</CardTitle>
             </CardHeader>
             <CardContent>
               <ResponsiveContainer width="100%" height={220}>
@@ -347,7 +333,7 @@ export default function UtilitiesPage() {
           <CardHeader>
             <CardTitle className="text-base">Bill History</CardTitle>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="p-0 overflow-x-auto">
             {bills.length === 0 ? (
               <p className="text-sm text-gray-400 py-8 text-center">No bills recorded yet.</p>
             ) : (
@@ -375,23 +361,23 @@ export default function UtilitiesPage() {
                           </span>
                         </td>
                         <td className="px-6 py-3 text-gray-500">
-                          {formatDate(b.billingPeriodStart)} – {formatDate(b.billingPeriodEnd)}
+                          {formatBillDate(b.billingPeriodStart)} – {formatBillDate(b.billingPeriodEnd)}
                         </td>
                         <td className="px-6 py-3">
                           {Number(b.usageAmount).toLocaleString()} {b.usageUnit}
                         </td>
                         <td className="px-6 py-3 font-semibold">{formatCurrency(b.cost)}</td>
-                        <td className="px-6 py-3 text-gray-500">{b.dueDate ? formatDate(b.dueDate) : "—"}</td>
+                        <td className="px-6 py-3 text-gray-500">{b.dueDate ? formatBillDate(b.dueDate) : "—"}</td>
                         <td className="px-6 py-3 text-gray-500">{b.provider ?? "—"}</td>
                         <td className="px-6 py-3">
-                          <div className="flex items-center justify-end gap-1">
+                          {isOwner && <div className="flex items-center justify-end gap-1">
                             <Button variant="ghost" size="icon" onClick={() => openEdit(b)} title="Edit bill">
                               <Pencil className="h-4 w-4 text-gray-400" />
                             </Button>
                             <Button variant="ghost" size="icon" onClick={() => handleDelete(b.id)} title="Delete bill">
                               <Trash2 className="h-4 w-4 text-red-400" />
                             </Button>
-                          </div>
+                          </div>}
                         </td>
                       </tr>
                     );

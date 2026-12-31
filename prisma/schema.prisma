@@ -311,6 +311,19 @@ model UtilityBill {
   updatedAt          DateTime    @updatedAt
 }
 
+// Append-only owner decisions for a specific version of a utility bill.
+model UtilityBillReview {
+  id        String   @id @default(cuid())
+  billId    String
+  version   String
+  decision  String
+  note      String?
+  actorId   String
+  createdAt DateTime @default(now())
+
+  @@index([billId, createdAt])
+}
+
 model VendingProduct {
   id           String   @id @default(cuid())
   name         String

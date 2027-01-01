@@ -4,8 +4,10 @@ import { normalizeUsageUnit } from "./utility-units";
 
 const DAY_MS = 86_400_000;
 const GALLONS_PER_CUBIC_FOOT = 7.48051948;
-export const WATER_ANOMALY_PERCENT = 25;
-export const WATER_WATCH_PERCENT = 10;
+export const UTILITY_ANOMALY_PERCENT = 25;
+export const UTILITY_WATCH_PERCENT = 10;
+export const WATER_ANOMALY_PERCENT = UTILITY_ANOMALY_PERCENT;
+export const WATER_WATCH_PERCENT = UTILITY_WATCH_PERCENT;
 
 export type AnalyticsBill = {
   id: string; type: string; billingPeriodStart: string; billingPeriodEnd: string;
@@ -14,13 +16,13 @@ export type AnalyticsBill = {
 };
 export type Receipt = { date: string; amount: string | number };
 export type UtilityPoint = {
-  id: string; start: string; end: string; days: number; amount: number;
+  id: string; version: string; start: string; end: string; days: number; amount: number;
   unit: string; daily: number; cost: number; costPerUnit: number | null;
   receipts: number | null; per100: number | null;
 };
 export type UtilitySeries = {
   key: string; type: string; unit: string; provider: string | null;
-  points: UtilityPoint[]; excludedOverlaps: number;
+  accountSuffix: string | null; points: UtilityPoint[]; excludedOverlaps: number; latestExcluded: boolean;
 };
 
 export function gallons(amount: number, unit: string): number | null {
@@ -62,7 +64,8 @@ export function billPoint(bill: AnalyticsBill, receipts: Receipt[] | null = null
   const receiptTotal = receipts && inPeriod.length
     ? inPeriod.reduce((sum, r) => sum + Math.round(Number(r.amount) * 100), 0) / 100 : null;
   const usableReceipts = receiptTotal !== null && Number.isFinite(receiptTotal) && receiptTotal > 0 ? receiptTotal : null;
-  return { id: bill.id, start, end, days, amount: normalized.amount, unit: normalized.unit,
+  const version = JSON.stringify([bill.type, bill.provider ?? "", bill.accountNumber ?? "", start, end, Number(bill.usageAmount), bill.usageUnit]);
+  return { id: bill.id, version, start, end, days, amount: normalized.amount, unit: normalized.unit,
     daily: normalized.amount / days, cost, costPerUnit: normalized.amount > 0 ? cost / normalized.amount : null,
     receipts: usableReceipts, per100: usableReceipts !== null ? normalized.amount * 100 / usableReceipts : null };
 }
@@ -74,8 +77,16 @@ export function utilitySeries(bills: AnalyticsBill[], receipts: Receipt[] | null
     const point = billPoint(bill, receipts);
     if (!point || point.end > today) continue;
     // Keep separate accounts and gas energy/volume series separate.
-    const key = JSON.stringify([bill.type, clean(bill.provider), clean(bill.accountNumber), point.unit]);
-    const group = groups.get(key) ?? { key, type: bill.type, unit: point.unit, provider: bill.provider ?? null, points: [], excludedOverlaps: 0 };
+    const account = clean(bill.accountNumber);
+    const rawProvider = clean(bill.provider);
+    // Known display-name variation; only join when the nonblank account matches.
+    const clintonAlias = ["WATER", "SEWER"].includes(bill.type) && account &&
+      ["city of clinton", "town of clinton"].includes(rawProvider);
+    const provider = clintonAlias ? "city of clinton" : rawProvider;
+    const key = JSON.stringify([bill.type, provider, account, point.unit]);
+    const group = groups.get(key) ?? { key, type: bill.type, unit: point.unit,
+      provider: clintonAlias ? "City of Clinton" : bill.provider ?? null,
+      accountSuffix: account ? account.slice(-4) : null, points: [], excludedOverlaps: 0, latestExcluded: false };
     group.points.push(point);
     groups.set(key, group);
   }
@@ -85,6 +96,7 @@ export function utilitySeries(bills: AnalyticsBill[], receipts: Receipt[] | null
     const all = group.points.sort((a, b) => a.start.localeCompare(b.start));
     const points = all.filter((p, i) => !all.some((q, j) => i !== j && p.start < q.end && q.start < p.end));
     group.excludedOverlaps = all.length - points.length;
+    group.latestExcluded = all.some(p => !points.includes(p) && p.end >= (points.at(-1)?.end ?? ""));
     group.points = points;
   }
   return [...groups.values()].sort((a, b) => {
@@ -122,3 +134,27 @@ export function compareUsage(series: UtilitySeries, today = businessDay()): Usag
   return { latest, baselineCount: prior.length, baselineDaily, deltaPercent, excessDaily, intensityDeltaPercent, stale, suspectWater, watchWater };
 }
 
+
+/** Pair sewer charges only with a unique water bill for the same provider,
+ * identifiable account and exact service period. Never add sewer volume. */
+export function matchedSewerCost(bills: AnalyticsBill[], waterId: string): number | null {
+  const water = bills.find(b => b.id === waterId && b.type === "WATER");
+  if (!water) return null;
+  const point = billPoint(water);
+  if (!point) return null;
+  const account = water.accountNumber?.trim().toLowerCase();
+  const provider = (b: AnalyticsBill) => {
+    const name = b.provider?.trim().toLowerCase() ?? "";
+    return account && ["city of clinton", "town of clinton"].includes(name) ? "city of clinton" : name;
+  };
+  if (!provider(water)) return null;
+  const matches = bills.filter(b => {
+    if ((b.accountNumber?.trim().toLowerCase() || "") !== (account || "") || provider(b) !== provider(water)) return false;
+    try { return invoiceDay(b.billingPeriodStart) === point.start && invoiceDay(b.billingPeriodEnd) === point.end; }
+    catch { return false; }
+  });
+  if (matches.filter(b => b.type === "WATER").length !== 1) return null;
+  const sewer = matches.filter(b => b.type === "SEWER");
+  if (sewer.length !== 1 || !Number.isFinite(Number(sewer[0].cost)) || Number(sewer[0].cost) < 0) return null;
+  return Number(sewer[0].cost);
+}
